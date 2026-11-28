@@ -14,8 +14,8 @@ def test_user_facing_release_metadata_matches_addon_version():
     readme = Path("README.md").read_text(encoding="utf-8")
     changelog = Path("CHANGELOG.md").read_text(encoding="utf-8")
 
-    assert f"## Better GroBro {version}" in readme
-    assert f"# Better GroBro {version} — Differences from robertzaage/GroBro" in changelog
+    assert f"Better GroBro {version} — small bugfixes" in readme
+    assert changelog.strip() == f"# Better GroBro {version}\n\n- small bugfixes"
 
 
 def test_release_notes_remain_user_focused():
@@ -27,7 +27,7 @@ def test_release_notes_remain_user_focused():
     assert "#### Battery assignments that stay under your control" in readme
     assert "#### More reliable everyday operation" in readme
     assert "German, English, French, Spanish and Dutch" in readme
-    assert "## User-relevant differences" in changelog
+    assert changelog.strip() == f"# Better GroBro {_addon_version()}\n\n- small bugfixes"
     assert "Comparison baseline" not in readme
     assert "Runtime architecture" not in readme
     assert "wrapper" not in readme.lower()

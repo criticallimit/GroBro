@@ -965,7 +965,11 @@ class Client:
                     if REGISTER_CAPTURE_ENABLED:
                         capture_noah_0103(unscrambled, noah_msg)
                     LOG.debug("Handled NOAH/NEO 0x0103 message for %s", device_id)
-                    return
+                    # Full matching metadata identifies the verified addressed dump.
+                    # Keep unknown/suffix-only legacy packets diagnostic-only.
+                    if not (header_id == device_id and embedded_id == device_id
+                            and unscrambled[38:68].rstrip(b"\x00") == unscrambled[8:38].rstrip(b"\x00")):
+                        return
 
             # NEO function-6 write acknowledgements use register/status/value
             # rather than a standard register-block response. Only confirmed

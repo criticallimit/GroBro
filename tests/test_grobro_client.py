@@ -687,7 +687,7 @@ class TestClientOnMessage:
         # a Modbus register-block header would normally start.
         body = b"BZP4" + bytes(543)
         header = struct.pack(">HHHBB30s", 1, 7, 30 + len(body), 1, 3,
-                             b"SECRET_DEVICE_SERIAL".ljust(30, b"\\0"))
+                             b"SECRET_DEVICE_SERIAL".ljust(30, b"\x00"))
         raw = header + body
         assert len(raw) == 585
         with caplog.at_level("WARNING"):
@@ -874,11 +874,9 @@ class TestClientOnMessage:
     def test_noah_type0103(self, client):
         data = (Path(DATA_DIR) / "NoahType0103_HoldingRegs.bin").read_bytes()
         msg = _msg("c/33/0PVP0000TEST0001", data)
-        with patch(
-            "grobro.grobro.client.GrowattModbusMessage.parse_grobro"
-        ) as generic_parser:
-            client._client.on_message(None, None, msg)
-        generic_parser.assert_not_called()
+        client._client.on_message(None, None, msg)
+        client.on_holding_register_input.assert_called_once()
+        assert client.on_holding_register_input.call_args.args[0].payload
 
     def test_noah_type0110(self, client):
         data = (Path(DATA_DIR) / "NoahType0110_PresetMResp.bin").read_bytes()
