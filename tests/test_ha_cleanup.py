@@ -220,12 +220,17 @@ def test_mqtt_reconnect_invalidates_publish_caches():
     client = object.__new__(ha_client_module.Client)
     _initialize_instance_state(client)
     client._client = MagicMock()
+    # Seed actual device inventory as the live telemetry path does.
+    from grobro.ha.device_inventory import observe_device_availability
+    observe_device_availability("0PVPTEST", True)
     client._last_availability = {"0PVPTEST": True}
     client._discovery_signature = {"0PVPTEST": (3, None)}
     client._discovery_payload_cache = {"0PVPTEST": "cached"}
     client._discovery_cache = ["0PVPTEST"]
     client._Client__on_connect(None, None, None, 0, None)
     assert client._last_availability == {"0PVPTEST": False}
+    assert get_device_inventory()[0]["connection_status"] == "offline"
+    client._client.publish.assert_any_call("homeassistant/grobro/0PVPTEST/availability", "offline", retain=True)
     assert client._discovery_signature == {}
     assert client._discovery_payload_cache == {}
     assert client._discovery_cache == []
