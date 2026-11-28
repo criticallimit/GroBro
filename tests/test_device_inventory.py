@@ -228,7 +228,6 @@ def test_ha_mqtt_disconnection_clears_overview_online_status():
 
 def test_offline_ha_mqtt_queue_does_not_falsely_restore_online_card():
     from grobro.ha.device_inventory import observe_device_availability
-    from types import SimpleNamespace
 
     with patch("paho.mqtt.client.Client"):
         target = ha.Client(model.MQTTConfig(host="localhost", port=1883))
