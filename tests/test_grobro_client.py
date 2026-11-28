@@ -327,6 +327,7 @@ class TestClientOnMessage:
         assert "HA MQTT publish accepted" not in caplog.text
 
     def test_rejected_wifi_publish_does_not_claim_acceptance(self, client, caplog):
+        caplog.set_level("WARNING", logger=grobro_client.LOG.name)
         client.on_config_register_value = MagicMock(return_value=(4, None))
         client._publish_config_state(
             "QMN000ABC1D2E3FG", 76, -61,

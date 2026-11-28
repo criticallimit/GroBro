@@ -184,6 +184,7 @@ def test_availability_and_online_are_retained(monkeypatch):
 
     client = object.__new__(ha_client_module.Client)
     client._client = FakeMqtt()
+    client._ha_mqtt_connected = True
     client._last_availability = {}
     client._Client__publish_availability("0PVPTEST", True)
 
@@ -203,6 +204,7 @@ def test_repeated_availability_state_is_not_republished(monkeypatch):
 
     client = object.__new__(ha_client_module.Client)
     client._client = FakeMqtt()
+    client._ha_mqtt_connected = True
     client._last_availability = {}
     client._Client__publish_availability("0PVPTEST", True)
     first_count = len(published)
@@ -222,7 +224,7 @@ def test_mqtt_reconnect_invalidates_publish_caches():
     client._discovery_payload_cache = {"0PVPTEST": "cached"}
     client._discovery_cache = ["0PVPTEST"]
     client._Client__on_connect(None, None, None, 0, None)
-    assert client._last_availability == {}
+    assert client._last_availability == {"0PVPTEST": False}
     assert client._discovery_signature == {}
     assert client._discovery_payload_cache == {}
     assert client._discovery_cache == []
@@ -375,6 +377,7 @@ def test_recovery_marks_known_devices_offline_until_fresh_telemetry():
     _initialize_instance_state(client)
     client._client = FakeMqtt()
     client._config_cache = {"QMNTEST0000001": object()}
+    client._ha_mqtt_connected = True
     client._Client__recover_after_home_assistant_restart(None)
 
     assert (

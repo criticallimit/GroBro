@@ -11,6 +11,7 @@ import pytest
 import json
 from unittest.mock import patch
 from grobro import ha, model
+from grobro.ha.client import HA_BASE_TOPIC
 
 
 def setup_function():
@@ -261,13 +262,15 @@ def test_bridge_online_publish_failure_blocks_device_online_until_retry():
         device = "QMNTEST0000001"
         observe_device(device)
         target._bridge_online_pending = True
-        target._client.publish.side_effect = [(1, None), (0, None), (0, None)]
+        target._client.publish.side_effect = None
+        target._client.publish.return_value = (1, None)
 
         assert target._Client__publish_availability(device, True) is False
         assert target._bridge_online_pending is True
         assert get_device_inventory()[0]["connection_status"] == "unknown"
         assert target._client.publish.call_count == 1
 
+        target._client.publish.return_value = (0, None)
         assert target._Client__publish_availability(device, True) is True
         assert target._bridge_online_pending is False
         assert get_device_inventory()[0]["connection_status"] == "online"
@@ -290,7 +293,7 @@ def test_recovery_offlines_live_device_without_config_cache_entry():
         assert target._last_availability[device] is False
         assert get_device_inventory()[0]["connection_status"] == "offline"
         assert any(
-            call.args[0] == f"{ha.HA_BASE_TOPIC}/grobro/{device}/availability"
+            call.args[0] == f"{HA_BASE_TOPIC}/grobro/{device}/availability"
             and call.args[1] == "offline"
             for call in target._client.publish.call_args_list
         )
