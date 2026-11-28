@@ -411,6 +411,7 @@ class TestClientOnMessage:
         assert f"homeassistant/config/grobro/{device_id}/76/get" in topics
 
     def test_config_state_publish_rejection_is_logged(self, client, caplog):
+        caplog.set_level("WARNING", logger=grobro_client.LOG.name)
         client.on_config_register_value = MagicMock(return_value=(4, None))
         client._publish_config_state("QMN000ABC1D2E3FG", 76, -61, retain=True)
         client.on_config_register_value.assert_called_once_with(
@@ -1244,7 +1245,7 @@ def test_slow_cloud_forward_stalls_local_mqtt_processing_reproduction(client):
     try:
         with patch("grobro.grobro.client._cloud_lower", "true"), patch(
             "grobro.grobro.client.GROWATT_CLOUD", "true"
-        ), patch.object(client, "_Client__publish_to_growatt_server", side_effect=stalled_cloud):
+        ), patch("grobro.grobro.client.GROWATT_CLOUD_ENABLED", True), patch.object(client, "_Client__publish_to_growatt_server", side_effect=stalled_cloud):
             worker = threading.Thread(target=process, daemon=True)
             worker.start()
             assert entered_cloud.wait(1), "cloud forwarding was not reached"

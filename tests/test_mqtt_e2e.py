@@ -277,15 +277,19 @@ def test_separate_brokers_readback_smart_meter_and_shutdown(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
     monkeypatch.setenv("MQTT_CLIENT_SUFFIX", "split-" + uuid.uuid4().hex[:10])
     seen = [{}, {}]
+    # Earlier single-broker tests legitimately leave retained HA states there.
+    # Observe only new transmissions in this isolation test (MQTT v5 RH=2).
     probes = []
     target = source = None
     try:
         for index, port in enumerate((source_port, target_port)):
             probe = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2, protocol=mqtt.MQTTv5)
             ready = threading.Event()
-            probe.on_connect = lambda client, *_args, event=ready: (
-                client.subscribe([("homeassistant/#", 1), ("s/#", 1)]), event.set()
-            )
+            probe.on_connect = lambda client, *_args: client.subscribe([
+                ("homeassistant/#", mqtt.SubscribeOptions(qos=1, retainHandling=2)),
+                ("s/#", mqtt.SubscribeOptions(qos=1, retainHandling=2)),
+            ])
+            probe.on_subscribe = lambda *_args, event=ready: event.set()
             probe.on_message = lambda client, userdata, msg, bucket=seen[index]: bucket.update({msg.topic: bytes(msg.payload)})
             probe.connect(host, port, 60)
             probe.loop_start()
@@ -508,8 +512,14 @@ def test_two_broker_reconnect_republishes_same_payload_for_multiple_families(tmp
             for device, _fixture in devices:
                 seen.pop(f"homeassistant/grobro/{device}/state", None)
 
+        # Explicit disconnect stops Paho loop_start threads. Join those
+        # threads and restart them so CONNACK/SUBACK callbacks are processed.
+        target._client.loop_stop()
+        source._client.loop_stop()
         target._client.reconnect()
         source._client.reconnect()
+        target._client.loop_start()
+        source._client.loop_start()
         assert _wait_until(lambda: target._ha_mqtt_connected and source.config_reads_ready())
 
         # A broker reconnection must invalidate previous device availability,

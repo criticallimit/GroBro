@@ -215,6 +215,7 @@ def test_repeated_availability_state_is_not_republished(monkeypatch):
 
 
 def test_mqtt_reconnect_invalidates_publish_caches():
+    clear_device_inventory()
     install_ha_cleanup_hook()
     client = object.__new__(ha_client_module.Client)
     _initialize_instance_state(client)

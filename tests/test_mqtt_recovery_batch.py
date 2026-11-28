@@ -125,6 +125,8 @@ def test_connect_availability_error_does_not_skip_recovery(clients, stage, error
 @pytest.mark.parametrize("failure", [(4, None), RuntimeError("socket unavailable"), OSError("socket unavailable")],
                          ids=["return-code", "runtime-error", "socket-error"])
 def test_failed_bridge_online_publish_is_retried_on_live_device(clients, failure):
+    from grobro.ha.device_inventory import clear_device_inventory
+    clear_device_inventory()
     _, target = clients
     with patch.object(target._client, "publish", side_effect=[failure, (0, None), (0, None)]), patch("grobro.ha.neo_power_runtime.schedule_known_neo_state_probe"):
         target._Client__on_connect(target._client, None, None, SimpleNamespace(is_failure=False), None)
