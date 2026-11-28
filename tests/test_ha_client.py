@@ -227,7 +227,7 @@ def ha_client(mock_mqtt):
 
 class TestClientLifecycle:
     def test_initial_mqtt_transport_is_disconnected_until_connack(self):
-        with patch("grobro.ha.client.mqtt.Client") as mqtt_factory, patch(
+        with patch("grobro.ha.client.mqtt.Client"), patch(
             "grobro.ha.client.os.listdir", return_value=[]
         ):
             target = Client(MQTTConfig(host="localhost", port=1883))
@@ -1898,7 +1898,6 @@ class TestBatteryPositionWatch:
 
 
 def test_ha_command_suback_clears_pending_without_repeated_subscriptions():
-    from unittest.mock import MagicMock
     from grobro.ha.client import Client
     from grobro.model.mqtt_config import MQTTConfig
 

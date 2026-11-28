@@ -1226,7 +1226,7 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         try:
             options = get_addon_options()["options"]
             dump_dir = str(options.get("DUMP_DIR") or "/share/GroBro/dump")
-        except (SupervisorConfigError, KeyError, TypeError, ValueError) as exc:
+        except (SupervisorConfigError, KeyError, TypeError, ValueError):
             self._send_json({"error": "Dump-Konfiguration konnte nicht geladen werden"}, HTTPStatus.BAD_GATEWAY)
             return
 
