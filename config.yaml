@@ -1,6 +1,6 @@
 name: "Better GroBro"
 description: "GroBro optimized for Home Assistant with improved NOAH/NEXA support, stable battery mapping and built-in configuration"
-version: "3.3.58"
+version: "3.3.59"
 slug: "grobro_register_debug"
 init: false
 url: https://github.com/criticallimit/GroBro
@@ -24,11 +24,15 @@ options:
   SOURCE_MQTT_HOST: homeassistant.local
   SOURCE_MQTT_PORT: 7006
   SOURCE_MQTT_TLS: true
+  SOURCE_MQTT_TLS_VERIFY: false
+  SOURCE_MQTT_CA_FILE: ""
   SOURCE_MQTT_USER: ""
   SOURCE_MQTT_PASS: ""
   TARGET_MQTT_HOST: homeassistant.local
   TARGET_MQTT_PORT: 1883
   TARGET_MQTT_TLS: false
+  TARGET_MQTT_TLS_VERIFY: false
+  TARGET_MQTT_CA_FILE: ""
   TARGET_MQTT_USER: ""
   TARGET_MQTT_PASS: ""
   MQTT_CLIENT_SUFFIX: ""
@@ -53,11 +57,15 @@ schema:
   SOURCE_MQTT_HOST: str
   SOURCE_MQTT_PORT: int
   SOURCE_MQTT_TLS: bool
+  SOURCE_MQTT_TLS_VERIFY: bool?
+  SOURCE_MQTT_CA_FILE: str?
   SOURCE_MQTT_USER: str?
   SOURCE_MQTT_PASS: password?
   TARGET_MQTT_HOST: str
   TARGET_MQTT_PORT: int
   TARGET_MQTT_TLS: bool
+  TARGET_MQTT_TLS_VERIFY: bool?
+  TARGET_MQTT_CA_FILE: str?
   TARGET_MQTT_USER: "str?"
   TARGET_MQTT_PASS: password?
   MQTT_CLIENT_SUFFIX: "str?"

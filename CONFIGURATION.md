@@ -109,3 +109,7 @@ Offline behavior:
   existing manual mapping files; the sensor cache never changes them.
 - Register 412 for NOAH charging power remains **unmodified** pending a
   device-specific validation against existing register 11.
+
+### Optional MQTT broker certificate verification
+
+For each broker independently, set `SOURCE_MQTT_TLS_VERIFY` or `TARGET_MQTT_TLS_VERIFY` to `true` together with its TLS option. The system CA store is used unless the corresponding `SOURCE_MQTT_CA_FILE` or `TARGET_MQTT_CA_FILE` specifies an absolute PEM bundle path readable inside the container (for example `/share/GroBro/ca.pem`). Verification failures are not downgraded to insecure TLS. Existing settings remain unchanged by default. Growatt cloud forwarding is unaffected.

@@ -224,7 +224,7 @@ class GrowattModbusMessage(BaseModel):
         - B - 1 byte modbus device address (seems to be constant 1 in mqtt)
         - B - 1 byte function
         - 30s - 30 byte zero-padded device id
-        - optional GrowattModbusMetadata - only present when function == READ_INPUT_REGISTER
+        - optional GrowattModbusMetadata - present for input registers and metadata-bearing holding-register dumps
         - N register blocks
         - optional 2-byte Growatt trailer/CRC
     """
@@ -296,7 +296,11 @@ class GrowattModbusMessage(BaseModel):
             offset = HEADER_SIZE
 
             metadata = None
-            if function == GrowattModbusFunction.READ_INPUT_REGISTER:
+            if function == GrowattModbusFunction.READ_INPUT_REGISTER or (
+                function == GrowattModbusFunction.READ_HOLDING_REGISTER
+                and buffer_len - offset >= METADATA_SIZE + MIN_BLOCK_SIZE
+                and buffer[offset:offset + 30].rstrip(b"\x00") == device_id_raw.rstrip(b"\x00")
+            ):
                 metadata = GrowattMetadata.parse_grobro(buffer, offset)
                 if metadata is None:
                     LOG.warning("Missing or truncated input-register metadata for %s", device_id)

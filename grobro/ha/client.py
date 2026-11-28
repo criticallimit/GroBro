@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import os
-import ssl
 import json
 import logging
 import time
@@ -200,9 +199,7 @@ class Client:
 
         if mqtt_config.username:
             self._client.username_pw_set(mqtt_config.username, mqtt_config.password)
-        if mqtt_config.use_tls:
-            self._client.tls_set(cert_reqs=ssl.CERT_NONE)
-            self._client.tls_insecure_set(True)
+        mqtt_config.configure_tls(self._client)
 
         # Register callbacks before connecting so the initial connect and every
         # later reconnect use exactly the same subscription/bootstrap path.
