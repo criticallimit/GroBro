@@ -1,0 +1,46 @@
+from unittest.mock import Mock
+from grobro.ha.load_first_runtime import LoadFirstController
+
+
+def prepared(now=10):
+    c = LoadFirstController()
+    for name, value in dict(soc=80, pv=0, output=200, mode="Load First", enabled="ON").items():
+        c.observe(name, value, now)
+    return c
+
+
+def test_confirmed_write_and_export_crossing():
+    c = prepared()
+    write = Mock(return_value=True)
+    c.tick(100, 10, 10, write, ready=True)
+    write.assert_called_once_with(298)
+    c.tick(-100, 11, 11, write, ready=True)
+    assert write.call_count == 1
+    c.observe("output", 298, 12)
+    c.tick(100, 12, 12, write, ready=True)
+    c.tick(-100, 13, 13, write, ready=True)
+    assert write.call_args.args == (196,)
+
+
+def test_stale_disabled_wrong_mode_and_disconnect():
+    for name, value in [("mode", "Battery First"), ("enabled", "OFF"), ("soc", None)]:
+        c = prepared()
+        c.observe(name, value, 10)
+        write = Mock()
+        c.tick(100, 10, 10, write, ready=True)
+        write.assert_not_called()
+    c = prepared()
+    write = Mock()
+    c.tick(100, 70, 70, write, ready=True)
+    c.tick(100, 71, 71, write, ready=False)
+    c.tick(100, 72, 72, write, ready=True)
+    write.assert_not_called()
+
+
+def test_rejected_write_can_retry():
+    c = prepared()
+    write = Mock(side_effect=[False, True])
+    c.tick(100, 10, 10, write, ready=True)
+    c.tick(100, 19, 19, write, ready=True)
+    assert write.call_count == 2
+    assert c.awaiting == (298, 19)
