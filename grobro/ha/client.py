@@ -232,6 +232,7 @@ class Client:
 
         schedule_known_neo_state_probe(self)
         schedule_next_time_sync(self)
+        self.__schedule_periodic_read_all()
 
     def stop(self):
         from grobro.ha.timer_runtime import cancel_runtime_timers
@@ -729,6 +730,98 @@ class Client:
             raise
         return True
 
+    def __request_read_all(self, device_id: str, known_registers: GroBroRegisters):
+        with self._config_read_lock:
+            active = getattr(self, "_read_all_active", None)
+            if active is None:
+                active = set()
+                self._read_all_active = active
+            if device_id in active:
+                LOG.debug(
+                    "Read All already active for %s, ignoring duplicate request",
+                    device_id,
+                )
+                return
+            active.add(device_id)
+
+        try:
+            # Send all modbus reads first
+            for name, register in known_registers.holding_registers.items():
+                if name.startswith("slot"):
+                    try:
+                        if int(name[4]) > MAX_SLOTS:
+                            continue
+                    except ValueError:
+                        continue
+
+                pos = register.growatt.position
+                result = self.on_command(
+                    make_modbus_command(
+                        device_id,
+                        GrowattModbusFunction.READ_SINGLE_REGISTER,
+                        pos.register_no,
+                    )
+                )
+                if not publish_succeeded(result):
+                    with self._config_read_lock:
+                        self.__cancel_config_read_sequence(device_id)
+                    LOG.warning(
+                        "%s: MQTT rejected a holding-register read; Read All can be retried",
+                        _device_label(device_id),
+                    )
+                    return
+
+            # Queue all config reads through the same generic path.
+            with self._config_read_lock:
+                self._read_all_active.discard(device_id)
+            if not self.__queue_all_config_reads(device_id, delay=3.0):
+                with self._config_read_lock:
+                    self._read_all_active.discard(device_id)
+        except Exception:
+            with self._config_read_lock:
+                self.__cancel_config_read_sequence(device_id)
+            raise
+
+
+    def __schedule_periodic_read_all(self):
+        from grobro.ha.timer_runtime import daemon_timer
+
+        try:
+            interval = int(os.getenv("READ_ALL_INTERVAL", "0"))
+        except ValueError:
+            LOG.warning("Invalid READ_ALL_INTERVAL; periodic reads disabled")
+            return
+        if interval <= 0 or getattr(self, "_stopped", False):
+            return
+        # Keep the optional background read bounded and avoid aggressive polling.
+        interval = min(86400, max(60, interval))
+        if getattr(self, "_periodic_read_all_timer", None) is not None:
+            return
+        timer = daemon_timer(interval, self.__periodic_read_all)
+        self._periodic_read_all_timer = timer
+        timer.start()
+
+    @guard_runtime
+    def __periodic_read_all(self):
+        self._periodic_read_all_timer = None
+        try:
+            if not self.config_reads_ready or not self.config_reads_ready():
+                return
+            for device_id in tuple(self._device_last_seen):
+                if not self.__has_recent_device_activity(device_id):
+                    continue
+                registers = get_known_registers(device_id)
+                if not registers or model.device_family.is_gateway(device_id):
+                    continue
+                if device_id in self._config_read_inflight or self._config_read_queues.get(device_id):
+                    continue
+                try:
+                    self.__request_read_all(device_id, registers)
+                except Exception:
+                    LOG.exception("Periodic Read All failed for %s", device_id)
+        finally:
+            self.__schedule_periodic_read_all()
+
     def __reset_config_read_state(self) -> None:
         """Cancel an interrupted Read All/config-read cycle.
 
@@ -886,57 +979,7 @@ class Client:
         # Buttons
         if cmd_type == "button":
             if cmd_name == "read_all":
-                with self._config_read_lock:
-                    active = getattr(self, "_read_all_active", None)
-                    if active is None:
-                        active = set()
-                        self._read_all_active = active
-                    if device_id in active:
-                        LOG.debug(
-                            "Read All already active for %s, ignoring duplicate request",
-                            device_id,
-                        )
-                        return
-                    active.add(device_id)
-
-                try:
-                    # Send all modbus reads first
-                    for name, register in known_registers.holding_registers.items():
-                        if name.startswith("slot"):
-                            try:
-                                if int(name[4]) > MAX_SLOTS:
-                                    continue
-                            except ValueError:
-                                continue
-
-                        pos = register.growatt.position
-                        result = self.on_command(
-                            make_modbus_command(
-                                device_id,
-                                GrowattModbusFunction.READ_SINGLE_REGISTER,
-                                pos.register_no,
-                            )
-                        )
-                        if not publish_succeeded(result):
-                            with self._config_read_lock:
-                                self.__cancel_config_read_sequence(device_id)
-                            LOG.warning(
-                                "%s: MQTT rejected a holding-register read; Read All can be retried",
-                                _device_label(device_id),
-                            )
-                            return
-
-                    # Queue all config reads through the same generic path.
-                    with self._config_read_lock:
-                        self._read_all_active.discard(device_id)
-                    if not self.__queue_all_config_reads(device_id, delay=3.0):
-                        with self._config_read_lock:
-                            self._read_all_active.discard(device_id)
-                except Exception:
-                    with self._config_read_lock:
-                        self.__cancel_config_read_sequence(device_id)
-                    raise
-
+                self.__request_read_all(device_id, known_registers)
                 return
 
             if action == "read":
