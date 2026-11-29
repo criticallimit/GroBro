@@ -65,3 +65,26 @@ def test_api_path_and_filtered_sensor_list():
 def test_invalid_entity_id(entity):
     assert not valid_power_entity_id(entity)
     assert read_power_entity(entity) is None
+
+
+def test_entity_reader_failure_and_stop():
+    from grobro.ha.meter_entity import EntityMeterReader
+
+    readings = []
+    def callback(reader, reading):
+        readings.append(reading)
+        reader.stop()
+
+    reader = EntityMeterReader("sensor.grid_power", callback)
+    with patch("grobro.ha.meter_entity.read_power_entity", side_effect=OSError("offline")):
+        reader._run()
+    assert readings == [None]
+
+
+def test_entity_config_validation():
+    from grobro.ha.supervisor_config import normalize_options, SupervisorConfigError
+
+    assert normalize_options({"METER_ENTITY": " sensor.grid_power "}) == {"METER_ENTITY": "sensor.grid_power"}
+    assert normalize_options({"METER_ENTITY": ""}) == {"METER_ENTITY": ""}
+    with pytest.raises(SupervisorConfigError):
+        normalize_options({"METER_ENTITY": "switch.test"})
