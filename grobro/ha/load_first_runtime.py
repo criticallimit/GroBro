@@ -21,10 +21,17 @@ class LoadFirstController:
             return
         self.readings[name] = (value, now)
 
-    def reset(self):
-        self.readings.clear()
+    def uses_load_first(self):
+        mode = self.readings.get("mode")
+        return mode is not None and mode[0] in ("Load First", 0, "0")
+
+    def reset_schedule(self):
         self.last_check = None
         self.last_grid = None
+
+    def reset(self):
+        self.readings.clear()
+        self.reset_schedule()
 
     def tick(self, grid, received, now, write, *, ready):
         if not ready:
