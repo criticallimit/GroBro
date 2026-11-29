@@ -489,7 +489,8 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label for="cfg-METER_DEVICE">Zielgerät (NOAH/NEXA)</label><input id="cfg-METER_DEVICE" type="text"><div class="help">Exakte Seriennummer des Zielgeräts.</div></div>
         <details class="field" id="meter-mqtt-advanced"><summary>MQTT-Alternative (optional)</summary><div class="field"><label for="cfg-METER_TOPIC">MQTT-Topic</label><input id="cfg-METER_TOPIC" type="text"><div class="help">Wird nur genutzt, wenn keine Entität konfiguriert ist. Beide Felder leer = aus.</div></div><div class="field"><label for="cfg-METER_JSON_PATH">JSON-Messwertpfad</label><input id="cfg-METER_JSON_PATH" type="text"><div class="help">Leer bei reinem Zahlenwert.</div></div></details>
         <div class="field"><label>Smart Meter Vorzeichen</label><div class="check"><input id="cfg-METER_INVERT" type="checkbox">Vorzeichen umkehren</div><div class="help">Standard: Netzbezug positiv, Einspeisung negativ.</div></div>
-         <div class="field"><label>Load First Leistungsregelung (NOAH)</label><div class="check"><input id="cfg-METER_LOAD_FIRST" type="checkbox">Dynamische SOC-/PV-Regelung</div><div class="help">Regelt Slot 1 alle 9 Sekunden und bei Netzeinspeisung. Ersetzt die bisherige Smart-Meter-Übermittlung.</div></div>
+         <div class="field"><label>Load First Leistungsregelung (NOAH)</label><div class="check"><input id="cfg-METER_LOAD_FIRST" type="checkbox">Dynamische SOC-/PV-Regelung</div><div class="help">Regelt Slot 1 auch beim Wechsel zur Netzeinspeisung. Ersetzt die bisherige Smart-Meter-Übermittlung.</div></div>
+         <div class="field"><label for="cfg-METER_INTERVAL">Regelintervall (Sekunden)</label><input id="cfg-METER_INTERVAL" type="number" min="5" max="20" step="1" value="9"></div>
          <div class="field"><label>Nur PV</label><div class="check"><input id="cfg-METER_ONLY_PV" type="checkbox">Nur PV-Leistung verwenden</div><div class="help">Begrenzt die Ausgangsleistung auf PV-Leistung abzüglich 20 W.</div></div>
         <div class="field"><label>Availability-Sensor</label><div class="check"><input id="cfg-AVAILABILITY_SENSOR" type="checkbox">Zusätzlichen Online-Sensor erzeugen</div></div>
         <div class="field"><label for="cfg-HA_BASE_TOPIC">HA Basis-Topic</label><input id="cfg-HA_BASE_TOPIC" type="text"></div>
@@ -728,12 +729,12 @@ const CONFIG_KEYS=[
 "TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_TLS","TARGET_MQTT_USER","TARGET_MQTT_PASS",
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
 "DUMP_MESSAGES","DUMP_DIR","REGISTER_DEBUG","REGISTER_DEBUG_DIR","REGISTER_DEBUG_MAX_REGISTER",
-"REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS","MAX_BAT","METER_ENTITY","METER_TOPIC","METER_DEVICE","METER_JSON_PATH","METER_INVERT","METER_LOAD_FIRST","METER_ONLY_PV",
+"REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS","MAX_BAT","METER_ENTITY","METER_TOPIC","METER_DEVICE","METER_JSON_PATH","METER_INVERT","METER_LOAD_FIRST","METER_ONLY_PV","METER_INTERVAL",
 "AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION"];
 const BOOL_KEYS=new Set(["SOURCE_MQTT_TLS","TARGET_MQTT_TLS","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER",
 "DUMP_MESSAGES","REGISTER_DEBUG","REGISTER_DEBUG_CHANGES_ONLY",
 "AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION","METER_INVERT","METER_LOAD_FIRST","METER_ONLY_PV"]);
-const INT_KEYS=new Set(["SOURCE_MQTT_PORT","TARGET_MQTT_PORT","REGISTER_DEBUG_MAX_REGISTER","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS"]);
+const INT_KEYS=new Set(["SOURCE_MQTT_PORT","TARGET_MQTT_PORT","REGISTER_DEBUG_MAX_REGISTER","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS","METER_INTERVAL"]);
 
 function apiUrl(suffix){const path=window.location.pathname.replace(/\/+$/,"");return path+"/"+suffix.replace(/^\/+/, "");}
 function option(value,label,selected){const o=document.createElement("option");o.value=value;o.textContent=label;o.selected=selected;return o;}
