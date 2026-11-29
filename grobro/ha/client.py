@@ -947,8 +947,6 @@ class Client:
             controller = getattr(self, "_load_first", None)
             if controller is not None:
                 controller.reset()
-                if self._load_first_enabled and not meter.active:
-                    return
             try:
                 ready = bool(self.on_command and self.config_reads_ready and self.config_reads_ready()
                              and self.__has_recent_device_activity(meter.device))
