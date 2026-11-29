@@ -1190,6 +1190,289 @@
     }
   },
   "input_registers": {
+    "internalFaults": {
+      "growatt": {
+        "position": {
+          "register_no": 2,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Internal Faults",
+        "publish": true,
+        "icon": "mdi:alert-circle"
+      }
+    },
+    "gridFaults": {
+      "growatt": {
+        "position": {
+          "register_no": 3,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Grid Faults",
+        "publish": true,
+        "icon": "mdi:alert-circle"
+      }
+    },
+    "outputFaults": {
+      "growatt": {
+        "position": {
+          "register_no": 4,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Output Faults",
+        "publish": true,
+        "icon": "mdi:alert-circle"
+      }
+    },
+    "meterConnected": {
+      "growatt": {
+        "position": {
+          "register_no": 6,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Smart Meter Connected",
+        "publish": true,
+        "icon": "mdi:meter-electric"
+      }
+    },
+    "offGridModeActive": {
+      "growatt": {
+        "position": {
+          "register_no": 18,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Off-grid Mode Active",
+        "publish": true,
+        "icon": "mdi:power-plug-off"
+      }
+    },
+    "meterPower": {
+      "growatt": {
+        "position": {
+          "register_no": 19,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": -30000,
+            "multiplier": 1
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "Smart Meter Power",
+        "publish": true,
+        "state_class": "measurement",
+        "device_class": "power",
+        "unit_of_measurement": "W",
+        "icon": "mdi:meter-electric"
+      }
+    },
+    "batteryDischargeEnergyToday": {
+      "growatt": {
+        "position": {
+          "register_no": 79,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": 0,
+            "multiplier": 0.1
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "Battery discharge energy today",
+        "publish": true,
+        "state_class": "total_increasing",
+        "device_class": "energy",
+        "unit_of_measurement": "kWh",
+        "icon": "mdi:battery-arrow-down"
+      }
+    },
+    "batteryChargeEnergyToday": {
+      "growatt": {
+        "position": {
+          "register_no": 80,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": 0,
+            "multiplier": 0.1
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "Battery charge energy today",
+        "publish": true,
+        "state_class": "total_increasing",
+        "device_class": "energy",
+        "unit_of_measurement": "kWh",
+        "icon": "mdi:battery-arrow-up"
+      }
+    },
+    "acOutputEnergyToday": {
+      "growatt": {
+        "position": {
+          "register_no": 82,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": 0,
+            "multiplier": 0.1
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "AC output energy today",
+        "publish": true,
+        "state_class": "total_increasing",
+        "device_class": "energy",
+        "unit_of_measurement": "kWh",
+        "icon": "mdi:transmission-tower-export"
+      }
+    },
+    "offGridVoltage": {
+      "growatt": {
+        "position": {
+          "register_no": 109,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": 0,
+            "multiplier": 0.1
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "Off-grid Voltage",
+        "publish": true,
+        "state_class": "measurement",
+        "device_class": "voltage",
+        "unit_of_measurement": "V",
+        "icon": "mdi:flash"
+      }
+    },
+    "batteryCurrent": {
+      "growatt": {
+        "position": {
+          "register_no": 118,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": -3000,
+            "multiplier": 0.1
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "Battery Current",
+        "publish": true,
+        "state_class": "measurement",
+        "device_class": "current",
+        "unit_of_measurement": "A",
+        "icon": "mdi:current-dc"
+      }
+    },
+    "batteryFaults": {
+      "growatt": {
+        "position": {
+          "register_no": 15,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery Faults",
+        "publish": true,
+        "icon": "mdi:battery-alert"
+      }
+    },
+    "smartPlugConnected": {
+      "growatt": {
+        "position": {
+          "register_no": 88,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Smart Plug Connected",
+        "publish": true,
+        "icon": "mdi:power-socket-eu"
+      }
+    },
+    "smartPlugPower": {
+      "growatt": {
+        "position": {
+          "register_no": 89,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Smart Plug Power",
+        "publish": true,
+        "state_class": "measurement",
+        "device_class": "power",
+        "unit_of_measurement": "W",
+        "icon": "mdi:power-socket-eu"
+      }
+    },
     "pac": {
       "growatt": {
         "position": {
