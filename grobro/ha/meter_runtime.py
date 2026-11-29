@@ -31,7 +31,9 @@ class ExternalMeter:
         device = os.getenv("METER_DEVICE", "").strip()
         if not topic and not device:
             return None
-        if not topic or any(c in topic for c in ("#", "+", "\x00")) or not uses_noah_protocol(device):
+        ha_base = os.getenv("HA_BASE_TOPIC", "homeassistant")
+        reserved = topic == f"{ha_base}/status" or (topic.startswith(f"{ha_base}/") and topic.endswith(("/set", "/read")))
+        if not topic or reserved or any(c in topic for c in ("#", "+", "\x00")) or not uses_noah_protocol(device):
             LOG.warning("External meter disabled: configure an exact topic and a NOAH/NEXA serial")
             return None
         return cls(topic, device, os.getenv("METER_JSON_PATH", ""), os.getenv("METER_INVERT", "").lower() == "true")
