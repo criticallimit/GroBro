@@ -507,6 +507,7 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label for="cfg-SOURCE_MQTT_USER">Benutzername</label><input id="cfg-SOURCE_MQTT_USER" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_PASS">Passwort</label><input id="cfg-SOURCE_MQTT_PASS" type="password"></div>
         <div class="field"><label>TLS</label><div class="check"><input id="cfg-SOURCE_MQTT_TLS" type="checkbox">TLS aktivieren</div></div>
+        <div class="field"><label>Broker-Zertifikat (laufende Verbindung)</label><div id="certificate-status" role="status">–</div><div class="help">Ablaufdatum und Schlüsseltyp; keine Vertrauensprüfung.</div></div>
       </div>
     </div>
     <div class="card">
@@ -746,6 +747,7 @@ function activateTab(name){
     logTimer=setInterval(()=>loadLogs().catch(()=>{}),5000);
   }
   if(name==="cloud")loadCloudStatus().catch(()=>{});
+  if(name==="mqtt")loadCertificate().catch(()=>{});
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -1008,6 +1010,18 @@ function collectConfigChanges(){
   if(configBaseline===null)throw new Error("Konfiguration konnte nicht geladen werden");
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
+}
+async function loadCertificate(){
+  const target=document.getElementById("certificate-status");
+  const response=await fetch(apiUrl("api/certificate"),{cache:"no-store"});
+  if(!response.ok){target.textContent="–";return;}
+  const data=await response.json();
+  const labels={not_checked:"Noch nicht geprüft",disabled:"TLS deaktiviert",unreachable:"Nicht erreichbar",expired:"Abgelaufen",root_missing:"Root-Zertifikat nicht mitgesendet",expires_soon:"Läuft bald ab",ok:"Ablaufdatum unauffällig"};
+  const parts=[labels[data.status]||"–"];
+  if(data.expires)parts.push(new Date(data.expires).toLocaleString());
+  if(data.key_type)parts.push(data.key_type);
+  if(data.expires&&data.root_included===null)parts.push("Kette nicht prüfbar");
+  target.textContent=parts.join(" · ");
 }
 async function loadCloudStatus(){
   const r=await fetch(apiUrl("api/cloud-status"),{cache:"no-store"});
@@ -1374,6 +1388,10 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/certificate"):
+            from grobro.certcheck import certificate_snapshot
+            self._send_json(certificate_snapshot())
+            return
         if path.endswith("/api/support"):
             from grobro.grobro.client import _current_cloud_policy
             from grobro.ha.support_bundle import build_support_bundle
