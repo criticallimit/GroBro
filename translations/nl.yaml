@@ -83,15 +83,6 @@ configuration:
   METER_INVERT:
     name: "Teken slimme meter omkeren"
     description: "Inschakelen als de meter teruglevering als positief meldt."
-  METER_LOAD_FIRST:
-    name: "Dynamische vermogensregeling"
-    description: "Regelt NOAH in de Load First-modus."
-  METER_ONLY_PV:
-    name: "Alleen PV-vermogen"
-    description: "Beperkt het uitgangsvermogen tot PV-vermogen min 20 W."
-  METER_INTERVAL:
-    name: "Regelinterval"
-    description: "Interval van 5 tot 20 seconden."
   READ_ALL_INTERVAL:
     name: Automatisch instellingen uitlezen
     description: "Interval in seconden; 0 schakelt het uitlezen uit. Minimaal 60 seconden indien ingeschakeld."

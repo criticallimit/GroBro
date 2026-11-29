@@ -45,9 +45,6 @@ _ALLOWED_OPTIONS = {
     "METER_DEVICE",
     "METER_JSON_PATH",
     "METER_INVERT",
-    "METER_LOAD_FIRST",
-    "METER_ONLY_PV",
-    "METER_INTERVAL",
     "MAX_SLOTS",
     "MAX_BAT",
     "AVAILABILITY_SENSOR",
@@ -84,9 +81,6 @@ _DEFAULTS = {
     "METER_DEVICE": "",
     "METER_JSON_PATH": "",
     "METER_INVERT": False,
-    "METER_LOAD_FIRST": False,
-    "METER_ONLY_PV": False,
-    "METER_INTERVAL": 9,
     "MAX_SLOTS": 1,
     "MAX_BAT": "auto",
     "AVAILABILITY_SENSOR": False,
@@ -103,7 +97,6 @@ _INT_OPTIONS = {
     "DEVICE_TIMEOUT",
     "READ_ALL_INTERVAL",
     "MAX_SLOTS",
-    "METER_INTERVAL",
 }
 
 
@@ -268,8 +261,6 @@ def normalize_options(raw: dict) -> dict:
                 raise SupervisorConfigError(
                     "REGISTER_DEBUG_MAX_REGISTER muss zwischen 0 und 65535 liegen"
                 )
-            if key == "METER_INTERVAL" and not 5 <= number <= 20:
-                raise SupervisorConfigError("METER_INTERVAL muss zwischen 5 und 20 liegen")
             if key == "READ_ALL_INTERVAL" and not 0 <= number <= 86400:
                 raise SupervisorConfigError("READ_ALL_INTERVAL muss zwischen 0 und 86400 liegen")
             if key == "DEVICE_TIMEOUT" and number < 0:

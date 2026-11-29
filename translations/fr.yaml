@@ -83,15 +83,6 @@ configuration:
   METER_INVERT:
     name: "Inverser le signe du compteur"
     description: "Activer si le compteur indique une injection positive."
-  METER_LOAD_FIRST:
-    name: "Régulation dynamique de puissance"
-    description: "Régule NOAH en mode Load First."
-  METER_ONLY_PV:
-    name: "Puissance PV uniquement"
-    description: "Limite la sortie à la puissance PV moins 20 W."
-  METER_INTERVAL:
-    name: "Intervalle de régulation"
-    description: "Intervalle de 5 à 20 secondes."
   READ_ALL_INTERVAL:
     name: Actualisation automatique des réglages
     description: "Intervalle en secondes ; 0 désactive la lecture. Minimum de 60 secondes si activé."
