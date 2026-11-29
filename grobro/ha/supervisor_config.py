@@ -40,6 +40,10 @@ _ALLOWED_OPTIONS = {
     "REGISTER_DEBUG_CHANGES_ONLY",
     "DEVICE_TIMEOUT",
     "READ_ALL_INTERVAL",
+    "METER_TOPIC",
+    "METER_DEVICE",
+    "METER_JSON_PATH",
+    "METER_INVERT",
     "MAX_SLOTS",
     "MAX_BAT",
     "AVAILABILITY_SENSOR",
@@ -71,6 +75,10 @@ _DEFAULTS = {
     "REGISTER_DEBUG_CHANGES_ONLY": True,
     "DEVICE_TIMEOUT": 120,
     "READ_ALL_INTERVAL": 0,
+    "METER_TOPIC": "",
+    "METER_DEVICE": "",
+    "METER_JSON_PATH": "",
+    "METER_INVERT": False,
     "MAX_SLOTS": 1,
     "MAX_BAT": "auto",
     "AVAILABILITY_SENSOR": False,
@@ -267,6 +275,10 @@ def normalize_options(raw: dict) -> dict:
             text = text.strip()
         if key in {"SOURCE_MQTT_HOST", "TARGET_MQTT_HOST"} and not text:
             raise SupervisorConfigError(f"{key}: MQTT-Host darf nicht leer sein")
+        if key == "METER_TOPIC" and any(char in text for char in ("+", "#", "\x00")):
+            raise SupervisorConfigError("METER_TOPIC muss ein exaktes MQTT-Topic sein")
+        if key == "METER_DEVICE" and text and not text.startswith(("0PVP", "0HVR")):
+            raise SupervisorConfigError("METER_DEVICE muss eine NOAH- oder NEXA-Seriennummer sein")
         if key == "HA_BASE_TOPIC":
             if any(char in text for char in ("+", "#", "\x00")):
                 raise SupervisorConfigError("HA_BASE_TOPIC enthält ungültige MQTT-Zeichen")
