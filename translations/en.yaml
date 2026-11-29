@@ -83,6 +83,15 @@ configuration:
   METER_INVERT:
     name: "Invert smart meter sign"
     description: "Enable if the meter reports export as positive."
+  METER_LOAD_FIRST:
+    name: "Dynamic power regulation"
+    description: "Regulate NOAH in Load First mode."
+  METER_ONLY_PV:
+    name: "PV power only"
+    description: "Limit output to PV power minus 20 W."
+  METER_INTERVAL:
+    name: "Control interval"
+    description: "Interval from 5 to 20 seconds."
   READ_ALL_INTERVAL:
     name: Automatic settings refresh
     description: "Interval in seconds; 0 disables refresh. Minimum 60 seconds when enabled."
