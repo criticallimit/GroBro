@@ -55,6 +55,7 @@ options:
   METER_INVERT: false
   METER_LOAD_FIRST: false
   METER_ONLY_PV: false
+  METER_INTERVAL: 9
   MAX_SLOTS: 1
   MAX_BAT: "auto"
   AVAILABILITY_SENSOR: false
@@ -96,6 +97,7 @@ schema:
   METER_INVERT: bool?
   METER_LOAD_FIRST: bool?
   METER_ONLY_PV: bool?
+  METER_INTERVAL: int(5,20)?
   MAX_SLOTS: "int?"
   MAX_BAT: "str?"
   AVAILABILITY_SENSOR: bool
