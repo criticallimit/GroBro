@@ -750,7 +750,8 @@ class Client:
             active.add(device_id)
 
         try:
-            # Send all modbus reads first
+            # Read each physical register once, even if several entities share it.
+            read_registers: set[int] = set()
             for name, register in known_registers.holding_registers.items():
                 if name.startswith("slot"):
                     try:
@@ -760,6 +761,9 @@ class Client:
                         continue
 
                 pos = register.growatt.position
+                if pos.register_no in read_registers:
+                    continue
+                read_registers.add(pos.register_no)
                 result = self.on_command(
                     make_modbus_command(
                         device_id,
