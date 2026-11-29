@@ -179,6 +179,9 @@ class Client:
         # class-level mutable caches and a separate initialization wrapper.
         from grobro.ha.cleanup import initialize_instance_state
         initialize_instance_state(self)
+        from grobro.ha.meter_runtime import ExternalMeter
+        self._external_meter = ExternalMeter.from_env()
+        self._external_meter_timer = None
 
         # Setup target MQTT client for publishing
         LOG.info(
@@ -233,6 +236,7 @@ class Client:
         schedule_known_neo_state_probe(self)
         schedule_next_time_sync(self)
         self.__schedule_periodic_read_all()
+        self.__schedule_external_meter()
 
     def stop(self):
         from grobro.ha.timer_runtime import cancel_runtime_timers
@@ -240,6 +244,7 @@ class Client:
         try:
             with runtime_lock(self):
                 self._stopped = True
+                self.__stop_external_meter()
                 from grobro.ha.sensor_cache import flush
                 flush(self, force=True)
                 with self._config_read_lock, self._device_timer_lock:
@@ -822,6 +827,47 @@ class Client:
         finally:
             self.__schedule_periodic_read_all()
 
+    def __schedule_external_meter(self):
+        from grobro.ha.timer_runtime import daemon_timer
+
+        if getattr(self, "_external_meter", None) is None or getattr(self, "_stopped", False):
+            return
+        if getattr(self, "_external_meter_timer", None) is not None:
+            return
+        timer = daemon_timer(1, self.__external_meter_tick)
+        self._external_meter_timer = timer
+        timer.start()
+
+    @guard_runtime
+    def __external_meter_tick(self):
+        self._external_meter_timer = None
+        try:
+            meter = self._external_meter
+            source_ready = bool(self.config_reads_ready and self.config_reads_ready() and self.on_command)
+            live = self.__has_recent_device_activity(meter.device)
+            if not getattr(self, "_ha_mqtt_connected", False) or not live:
+                meter.invalidate()
+            meter.tick(self.on_command, ready=source_ready and live)
+        except Exception:
+            LOG.exception("External meter update failed")
+        finally:
+            self.__schedule_external_meter()
+
+    def __stop_external_meter(self):
+        timer = getattr(self, "_external_meter_timer", None)
+        if timer is not None:
+            timer.cancel()
+            self._external_meter_timer = None
+        meter = getattr(self, "_external_meter", None)
+        if meter is not None:
+            meter.invalidate()
+            try:
+                ready = bool(self.on_command and self.config_reads_ready and self.config_reads_ready()
+                             and self.__has_recent_device_activity(meter.device))
+                meter.tick(self.on_command, ready=ready)
+            except Exception:
+                LOG.exception("Could not withdraw external meter reading")
+
     def __reset_config_read_state(self) -> None:
         """Cancel an interrupted Read All/config-read cycle.
 
@@ -875,7 +921,11 @@ class Client:
         was_pending = getattr(self, "_command_subscription_pending", False)
         self._command_subscription_pending = True
         try:
-            result = client.subscribe(_command_subscriptions())
+            subscriptions = _command_subscriptions()
+            meter = getattr(self, "_external_meter", None)
+            if meter is not None:
+                subscriptions = [*subscriptions, (meter.topic, 0)]
+            result = client.subscribe(subscriptions)
         except Exception:
             if not was_pending:
                 LOG.exception("Could not subscribe to HA commands; will retry on device activity")
@@ -909,6 +959,9 @@ class Client:
             # Reconnection will clear and rebuild publication caches.
             self._bridge_online_pending = True
             self._ha_mqtt_connected = False
+            meter = getattr(self, "_external_meter", None)
+            if meter is not None:
+                meter.invalidate()
         LOG.warning("Home Assistant MQTT disconnected; device states will recover on reconnect")
 
     def __on_connect_fail(self, client, userdata):
@@ -951,6 +1004,10 @@ class Client:
                 LOG.exception("Home Assistant command failed on %s", msg.topic)
 
     def __handle_message(self, client, userdata, msg: mqtt.MQTTMessage):
+        meter = getattr(self, "_external_meter", None)
+        if meter is not None and msg.topic == meter.topic:
+            meter.receive(msg.payload, retained=bool(getattr(msg, "retain", False)), now=time.monotonic())
+            return
         # A normal HA Core restart often leaves Mosquitto running, so Paho never
         # reconnects and __on_connect is not called. Home Assistant publishes its
         # MQTT birth message on <discovery-prefix>/status instead. Treat that
