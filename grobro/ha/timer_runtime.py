@@ -57,6 +57,11 @@ def cancel_runtime_timers(client) -> None:
             pass
         client._time_sync_timer = None
 
+    periodic = getattr(client, "_periodic_read_all_timer", None)
+    if periodic is not None:
+        periodic.cancel()
+        client._periodic_read_all_timer = None
+
     neo_probe_timer = getattr(client, "_neo_startup_probe_timer", None)
     if neo_probe_timer is not None:
         try:
