@@ -68,33 +68,6 @@ configuration:
   MAX_BAT:
     name: Maximum batteries
     description: Maximum number of battery modules shown in Home Assistant. Auto uses the detected count.
-  METER_ENTITY:
-    name: "Smart meter entity"
-    description: "Home Assistant power sensor in W or kW, e.g. sensor.grid_power. Takes precedence over MQTT."
-  METER_TOPIC:
-    name: "External smart meter"
-    description: "Exact MQTT topic carrying power in watts. Leave empty to disable."
-  METER_DEVICE:
-    name: "Smart meter target device"
-    description: "Serial number of a NOAH or NEXA."
-  METER_JSON_PATH:
-    name: "JSON reading path"
-    description: "Optional dot path to the power value; leave empty for a plain number."
-  METER_INVERT:
-    name: "Invert smart meter sign"
-    description: "Enable if the meter reports export as positive."
-  METER_LOAD_FIRST:
-    name: "Dynamic power regulation"
-    description: "Regulate NOAH in Load First mode."
-  METER_ONLY_PV:
-    name: "PV power only"
-    description: "Limit output to PV power minus 20 W."
-  METER_INTERVAL:
-    name: "Control interval"
-    description: "Interval from 5 to 20 seconds."
-  READ_ALL_INTERVAL:
-    name: Automatic settings refresh
-    description: "Interval in seconds; 0 disables refresh. Minimum 60 seconds when enabled."
   DEVICE_TIMEOUT:
     name: Device timeout
     description: Minimum timeout in seconds before entities become unavailable. Device reporting intervals are respected automatically.

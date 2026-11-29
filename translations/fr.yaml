@@ -68,33 +68,6 @@ configuration:
   MAX_BAT:
     name: Nombre maximal de batteries
     description: Nombre maximal de modules batterie affichés dans Home Assistant. Automatique utilise le nombre détecté.
-  METER_ENTITY:
-    name: "Entité du compteur intelligent"
-    description: "Capteur de puissance Home Assistant en W ou kW. Prioritaire sur MQTT."
-  METER_TOPIC:
-    name: "Compteur intelligent externe"
-    description: "Topic MQTT exact de la puissance en watts. Laisser vide pour désactiver."
-  METER_DEVICE:
-    name: "Appareil cible du compteur"
-    description: "Numéro de série du NOAH ou NEXA."
-  METER_JSON_PATH:
-    name: "Chemin JSON de la mesure"
-    description: "Chemin facultatif vers la puissance ; laisser vide pour une valeur numérique simple."
-  METER_INVERT:
-    name: "Inverser le signe du compteur"
-    description: "Activer si le compteur indique une injection positive."
-  METER_LOAD_FIRST:
-    name: "Régulation dynamique de puissance"
-    description: "Régule NOAH en mode Load First."
-  METER_ONLY_PV:
-    name: "Puissance PV uniquement"
-    description: "Limite la sortie à la puissance PV moins 20 W."
-  METER_INTERVAL:
-    name: "Intervalle de régulation"
-    description: "Intervalle de 5 à 20 secondes."
-  READ_ALL_INTERVAL:
-    name: Actualisation automatique des réglages
-    description: "Intervalle en secondes ; 0 désactive la lecture. Minimum de 60 secondes si activé."
   DEVICE_TIMEOUT:
     name: Délai de l'appareil
     description: Délai minimal en secondes avant que les entités deviennent indisponibles. Les intervalles de rapport des appareils sont respectés automatiquement.
