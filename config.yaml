@@ -1,6 +1,6 @@
 name: "Better GroBro"
 description: "GroBro optimized for Home Assistant with improved NOAH/NEXA support, stable battery mapping and built-in configuration"
-version: "3.3.61"
+version: "3.3.62"
 slug: "grobro_register_debug"
 init: false
 url: https://github.com/criticallimit/GroBro
@@ -53,6 +53,9 @@ options:
   METER_DEVICE: ""
   METER_JSON_PATH: ""
   METER_INVERT: false
+  METER_LOAD_FIRST: false
+  METER_ONLY_PV: false
+  METER_INTERVAL: 9
   MAX_SLOTS: 1
   MAX_BAT: "auto"
   AVAILABILITY_SENSOR: false
@@ -92,6 +95,9 @@ schema:
   METER_DEVICE: str?
   METER_JSON_PATH: str?
   METER_INVERT: bool?
+  METER_LOAD_FIRST: bool?
+  METER_ONLY_PV: bool?
+  METER_INTERVAL: int(5,20)?
   MAX_SLOTS: "int?"
   MAX_BAT: "str?"
   AVAILABILITY_SENSOR: bool

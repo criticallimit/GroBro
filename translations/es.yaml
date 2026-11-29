@@ -83,6 +83,15 @@ configuration:
   METER_INVERT:
     name: "Invertir signo del contador"
     description: "Activar si el contador indica la exportación como positiva."
+  METER_LOAD_FIRST:
+    name: "Regulación dinámica de potencia"
+    description: "Regula NOAH en modo Load First."
+  METER_ONLY_PV:
+    name: "Solo potencia solar"
+    description: "Limita la salida a la potencia solar menos 20 W."
+  METER_INTERVAL:
+    name: "Intervalo de regulación"
+    description: "Intervalo de 5 a 20 segundos."
   READ_ALL_INTERVAL:
     name: Actualización automática de ajustes
     description: "Intervalo en segundos; 0 desactiva la lectura. Mínimo de 60 segundos si está activada."
