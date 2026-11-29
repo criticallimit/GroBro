@@ -68,6 +68,9 @@ configuration:
   MAX_BAT:
     name: Maximaal aantal batterijen
     description: Maximaal aantal batterijmodules dat in Home Assistant wordt weergegeven. Automatisch gebruikt het gedetecteerde aantal.
+  METER_ENTITY:
+    name: "Entiteit slimme meter"
+    description: "Home Assistant-vermogenssensor in W of kW. Heeft voorrang op MQTT."
   METER_TOPIC:
     name: "Externe slimme meter"
     description: "Exact MQTT-topic met vermogen in watt. Leeg laten om uit te schakelen."

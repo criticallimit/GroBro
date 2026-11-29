@@ -24,11 +24,20 @@ class ExternalMeter:
     sent: float | None = None
     pending: bool = False
     active: bool = False
+    entity: str = ""
+    entity_reported_at: float | None = None
 
     @classmethod
     def from_env(cls):
         topic = os.getenv("METER_TOPIC", "").strip()
         device = os.getenv("METER_DEVICE", "").strip()
+        entity = os.getenv("METER_ENTITY", "").strip()
+        if entity:
+            from grobro.ha.meter_entity import valid_power_entity_id
+            if not valid_power_entity_id(entity) or not uses_noah_protocol(device):
+                LOG.warning("External meter disabled: configure a power sensor and a NOAH/NEXA serial")
+                return None
+            return cls("", device, invert=os.getenv("METER_INVERT", "").lower() == "true", entity=entity)
         if not topic and not device:
             return None
         ha_base = os.getenv("HA_BASE_TOPIC", "homeassistant")
@@ -47,6 +56,17 @@ class ExternalMeter:
             return
         self.watts = round(-value if self.invert else value)
         self.received = now
+        self.pending = True
+
+    def receive_entity(self, reading):
+        if reading is None:
+            self.invalidate()
+            return
+        if self.entity_reported_at is not None and reading.reported_at <= self.entity_reported_at:
+            return
+        self.entity_reported_at = reading.reported_at
+        self.watts = round(-reading.watts if self.invert else reading.watts)
+        self.received = reading.received
         self.pending = True
 
     def invalidate(self):

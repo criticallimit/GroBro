@@ -485,9 +485,9 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label for="cfg-MAX_SLOTS">Zeitfenster</label><select id="cfg-MAX_SLOTS"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select><div class="help">Anzahl der Batterie-Zeitfenster in Home Assistant.</div></div>
         <div class="field"><label for="cfg-DEVICE_TIMEOUT">Geräte-Timeout (Sekunden)</label><input id="cfg-DEVICE_TIMEOUT" type="number" min="1" step="1"><div class="help">Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.</div></div>
         <div class="field"><label for="cfg-READ_ALL_INTERVAL">Automatische Einstellungsabfrage (Sekunden)</label><input id="cfg-READ_ALL_INTERVAL" type="number" min="0" max="86400" step="1"><div class="help">0 = aus; bei Aktivierung mindestens 60 Sekunden. Nur aktive Geräte werden abgefragt.</div></div>
-        <div class="field"><label for="cfg-METER_TOPIC">Externer Smart Meter (MQTT-Topic)</label><input id="cfg-METER_TOPIC" type="text"><div class="help">Optional; leer = aus. Nur aktuelle Messwerte in Watt.</div></div>
+        <div class="field"><label for="cfg-METER_ENTITY">Externer Smart Meter (Entität)</label><input id="cfg-METER_ENTITY" type="text" list="meter-entities" placeholder="sensor.netzleistung" autocomplete="off"><datalist id="meter-entities"></datalist><div class="help">Leistungssensor für Netzbezug/Einspeisung in W oder kW. Die Entität hat Vorrang vor MQTT.</div></div>
         <div class="field"><label for="cfg-METER_DEVICE">Zielgerät (NOAH/NEXA)</label><input id="cfg-METER_DEVICE" type="text"><div class="help">Exakte Seriennummer des Zielgeräts.</div></div>
-        <div class="field"><label for="cfg-METER_JSON_PATH">JSON-Messwertpfad</label><input id="cfg-METER_JSON_PATH" type="text"><div class="help">Leer bei reinem Zahlenwert.</div></div>
+        <details class="field" id="meter-mqtt-advanced"><summary>MQTT-Alternative (optional)</summary><div class="field"><label for="cfg-METER_TOPIC">MQTT-Topic</label><input id="cfg-METER_TOPIC" type="text"><div class="help">Wird nur genutzt, wenn keine Entität konfiguriert ist. Beide Felder leer = aus.</div></div><div class="field"><label for="cfg-METER_JSON_PATH">JSON-Messwertpfad</label><input id="cfg-METER_JSON_PATH" type="text"><div class="help">Leer bei reinem Zahlenwert.</div></div></details>
         <div class="field"><label>Smart Meter Vorzeichen</label><div class="check"><input id="cfg-METER_INVERT" type="checkbox">Vorzeichen umkehren</div><div class="help">Standard: Netzbezug positiv, Einspeisung negativ.</div></div>
         <div class="field"><label>Availability-Sensor</label><div class="check"><input id="cfg-AVAILABILITY_SENSOR" type="checkbox">Zusätzlichen Online-Sensor erzeugen</div></div>
         <div class="field"><label for="cfg-HA_BASE_TOPIC">HA Basis-Topic</label><input id="cfg-HA_BASE_TOPIC" type="text"></div>
@@ -726,7 +726,7 @@ const CONFIG_KEYS=[
 "TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_TLS","TARGET_MQTT_USER","TARGET_MQTT_PASS",
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
 "DUMP_MESSAGES","DUMP_DIR","REGISTER_DEBUG","REGISTER_DEBUG_DIR","REGISTER_DEBUG_MAX_REGISTER",
-"REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS","MAX_BAT","METER_TOPIC","METER_DEVICE","METER_JSON_PATH","METER_INVERT",
+"REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS","MAX_BAT","METER_ENTITY","METER_TOPIC","METER_DEVICE","METER_JSON_PATH","METER_INVERT",
 "AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION"];
 const BOOL_KEYS=new Set(["SOURCE_MQTT_TLS","TARGET_MQTT_TLS","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER",
 "DUMP_MESSAGES","REGISTER_DEBUG","REGISTER_DEBUG_CHANGES_ONLY",
@@ -748,6 +748,7 @@ function activateTab(name){
   }
   if(name==="cloud")loadCloudStatus().catch(()=>{});
   if(name==="mqtt")loadCertificate().catch(()=>{});
+  if(name==="ha")loadMeterEntities().catch(()=>{});
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -1011,6 +1012,19 @@ function collectConfigChanges(){
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
 }
+async function loadMeterEntities(){
+  const response=await fetch(apiUrl("api/meter-entities"),{cache:"no-store"});
+  if(!response.ok)return;
+  const data=await response.json();
+  const options=Array.isArray(data.entities)?data.entities:[];
+  const list=document.getElementById("meter-entities");
+  list.replaceChildren(...options.map(item=>{
+    const option=document.createElement("option");
+    option.value=item.entity_id;
+    option.label=item.name+" ("+item.unit+")";
+    return option;
+  }));
+}
 async function loadCertificate(){
   const target=document.getElementById("certificate-status");
   const response=await fetch(apiUrl("api/certificate"),{cache:"no-store"});
@@ -1045,6 +1059,7 @@ async function loadConfig(){
   configState=out;
   applyLanguage(out.language || selectedHomeAssistantLanguage());
   fillConfig(out.options||{});
+  document.getElementById("meter-mqtt-advanced").open=Boolean(out.options?.METER_TOPIC&&!out.options?.METER_ENTITY);
   configBaseline=collectConfig();
   document.getElementById("summary-version").textContent=out.version||"–";
   document.getElementById("dashboard-version").textContent=out.version||"–";
@@ -1391,6 +1406,13 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
             self._send_body(b"ok", "text/plain; charset=utf-8")
             return
         if self._reject_untrusted_client():
+            return
+        if path.endswith("/api/meter-entities"):
+            from grobro.ha.meter_entity import list_power_entities
+            try:
+                self._send_json({"entities": list_power_entities()})
+            except SupervisorConfigError:
+                self._send_json({"error": "Home Assistant state API unavailable"}, HTTPStatus.BAD_GATEWAY)
             return
         if path.endswith("/api/certificate"):
             from grobro.certcheck import certificate_snapshot

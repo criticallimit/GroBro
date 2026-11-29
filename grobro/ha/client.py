@@ -182,6 +182,7 @@ class Client:
         from grobro.ha.meter_runtime import ExternalMeter
         self._external_meter = ExternalMeter.from_env()
         self._external_meter_timer = None
+        self._entity_meter_reader = None
 
         # Setup target MQTT client for publishing
         LOG.info(
@@ -237,6 +238,7 @@ class Client:
         schedule_next_time_sync(self)
         self.__schedule_periodic_read_all()
         self.__schedule_external_meter()
+        self.__start_entity_meter_reader()
 
     def stop(self):
         from grobro.ha.timer_runtime import cancel_runtime_timers
@@ -244,6 +246,7 @@ class Client:
         try:
             with runtime_lock(self):
                 self._stopped = True
+                self.__stop_entity_meter_reader()
                 self.__stop_external_meter()
                 from grobro.ha.sensor_cache import flush
                 flush(self, force=True)
@@ -831,6 +834,27 @@ class Client:
         finally:
             self.__schedule_periodic_read_all()
 
+    def __start_entity_meter_reader(self):
+        from grobro.ha.meter_entity import EntityMeterReader
+
+        meter = getattr(self, "_external_meter", None)
+        if meter is None or not meter.entity or getattr(self, "_entity_meter_reader", None) is not None:
+            return
+        reader = EntityMeterReader(meter.entity, self.__receive_entity_meter)
+        self._entity_meter_reader = reader
+        reader.start()
+
+    @guard_runtime
+    def __receive_entity_meter(self, reader, reading):
+        if reader is getattr(self, "_entity_meter_reader", None):
+            self._external_meter.receive_entity(reading)
+
+    def __stop_entity_meter_reader(self):
+        reader = getattr(self, "_entity_meter_reader", None)
+        self._entity_meter_reader = None
+        if reader is not None:
+            reader.stop()
+
     def __schedule_external_meter(self):
         from grobro.ha.timer_runtime import daemon_timer
 
@@ -927,7 +951,7 @@ class Client:
         try:
             subscriptions = _command_subscriptions()
             meter = getattr(self, "_external_meter", None)
-            if meter is not None:
+            if meter is not None and meter.topic:
                 subscriptions = [*subscriptions, (meter.topic, 0)]
             result = client.subscribe(subscriptions)
         except Exception:
@@ -1009,7 +1033,7 @@ class Client:
 
     def __handle_message(self, client, userdata, msg: mqtt.MQTTMessage):
         meter = getattr(self, "_external_meter", None)
-        if meter is not None and msg.topic == meter.topic:
+        if meter is not None and meter.topic and msg.topic == meter.topic:
             meter.receive(msg.payload, retained=bool(getattr(msg, "retain", False)), now=time.monotonic())
             return
         # A normal HA Core restart often leaves Mosquitto running, so Paho never

@@ -68,6 +68,9 @@ configuration:
   MAX_BAT:
     name: Maximale Batterieanzahl
     description: Maximale Anzahl der in Home Assistant angezeigten Batteriemodule. Automatisch verwendet die erkannte Anzahl.
+  METER_ENTITY:
+    name: "Smart-Meter-Entität"
+    description: "Home-Assistant-Leistungssensor in W oder kW, z. B. sensor.netzleistung. Hat Vorrang vor MQTT."
   METER_TOPIC:
     name: "Externer Smart Meter"
     description: "Exaktes MQTT-Topic mit Leistung in Watt. Leer deaktiviert die Funktion."
