@@ -68,6 +68,9 @@ configuration:
   MAX_BAT:
     name: Maximum batteries
     description: Maximum number of battery modules shown in Home Assistant. Auto uses the detected count.
+  READ_ALL_INTERVAL:
+    name: Automatic settings refresh
+    description: "Interval in seconds; 0 disables refresh. Minimum 60 seconds when enabled."
   DEVICE_TIMEOUT:
     name: Device timeout
     description: Minimum timeout in seconds before entities become unavailable. Device reporting intervals are respected automatically.
