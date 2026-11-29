@@ -72,3 +72,55 @@ def test_configurable_interval_and_export_override():
     for invalid in (4, 21, 5.5, True):
         with pytest.raises(ValueError):
             LoadFirstController(interval=invalid)
+
+
+def test_meter_handoff_between_load_first_and_smart_mode():
+    import struct
+    from grobro.ha.load_first_runtime import route_meter
+    from grobro.ha.meter_runtime import ExternalMeter
+
+    meter = ExternalMeter("meter/power", "0PVPTEST")
+    controller = prepared()
+    send = Mock(return_value=(0, None))
+    write = Mock(return_value=True)
+    meter.receive(b"100", retained=False, now=10)
+
+    def tick(now):
+        route_meter(meter, controller, True, send, write, ready=True, now=now)
+
+    tick(10)
+    write.assert_called_once_with(298)
+    send.assert_not_called()
+
+    controller.observe("mode", "Smart Mode", 11)
+    tick(11)
+    assert struct.unpack(">3H", send.call_args.args[0].values) == (0, 100, 1)
+    assert meter.active
+    assert write.call_count == 1
+
+    controller.observe("mode", "Load First", 12)
+    tick(12)
+    assert struct.unpack(">3H", send.call_args.args[0].values) == (0, 0, 0)
+    assert not meter.active
+    assert write.call_count == 2
+
+    controller.observe("mode", "Smart Mode", 13)
+    tick(13)
+    assert struct.unpack(">3H", send.call_args.args[0].values) == (0, 100, 1)
+    assert meter.active
+    assert write.call_count == 2
+
+
+def test_failed_native_withdrawal_blocks_conflicting_write():
+    from grobro.ha.load_first_runtime import route_meter
+    from grobro.ha.meter_runtime import ExternalMeter
+
+    meter = ExternalMeter("meter/power", "0PVPTEST")
+    meter.receive(b"100", retained=False, now=10)
+    meter.active = True
+    controller = prepared()
+    send = Mock(return_value=(4, None))
+    write = Mock()
+    route_meter(meter, controller, True, send, write, ready=True, now=10)
+    assert meter.active
+    write.assert_not_called()

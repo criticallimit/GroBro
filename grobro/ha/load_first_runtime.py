@@ -21,10 +21,17 @@ class LoadFirstController:
             return
         self.readings[name] = (value, now)
 
-    def reset(self):
-        self.readings.clear()
+    def uses_load_first(self):
+        mode = self.readings.get("mode")
+        return mode is not None and mode[0] in ("Load First", 0, "0")
+
+    def reset_schedule(self):
         self.last_check = None
         self.last_grid = None
+
+    def reset(self):
+        self.readings.clear()
+        self.reset_schedule()
 
     def tick(self, grid, received, now, write, *, ready):
         if not ready:
@@ -50,3 +57,27 @@ class LoadFirstController:
                                  only_pv=self.only_pv, maximum=self.maximum)
         if target is not None:
             write(target)
+
+
+def route_meter(meter, controller, enabled, send, write, *, ready, now):
+    """Use exactly one control path, selected by the reported slot mode."""
+    from grobro.ha.meter_protocol import make_meter_reading_command
+    from grobro.model.mqtt_config import publish_succeeded
+
+    if not ready:
+        if controller is not None:
+            controller.reset()
+        meter.tick(send, ready=False, now=now)
+        return
+    if controller is None or not enabled or not controller.uses_load_first():
+        if controller is not None:
+            controller.reset_schedule()
+        meter.tick(send, ready=True, now=now)
+        return
+    if meter.active:
+        if not publish_succeeded(send(make_meter_reading_command(meter.device, None))):
+            return
+        meter.active = False
+        meter.sent = None
+        meter.pending = True
+    controller.tick(meter.watts, meter.received, now, write, ready=True)
