@@ -913,19 +913,11 @@ class Client:
             if not getattr(self, "_ha_mqtt_connected", False) or not live:
                 meter.invalidate()
             controller = getattr(self, "_load_first", None)
-            if controller is None or not self._load_first_enabled:
-                meter.tick(self.on_command, ready=source_ready and live)
-            else:
-                if meter.active:
-                    from grobro.ha.meter_protocol import make_meter_reading_command
-                    if not source_ready or not live or not publish_succeeded(
-                            self.on_command(make_meter_reading_command(meter.device, None))):
-                        return
-                    meter.active = False
-                ready = source_ready and live and getattr(self, "_ha_mqtt_connected", False)
-                now = time.monotonic()
-                controller.tick(meter.watts, meter.received, now,
-                                self.__write_load_first_power, ready=ready)
+            from grobro.ha.load_first_runtime import route_meter
+            ready = source_ready and live and getattr(self, "_ha_mqtt_connected", False)
+            route_meter(meter, controller, getattr(self, "_load_first_enabled", False),
+                        self.on_command, self.__write_load_first_power,
+                        ready=ready, now=time.monotonic())
         except Exception:
             LOG.exception("External meter update failed")
         finally:
