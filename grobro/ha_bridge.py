@@ -90,10 +90,22 @@ if __name__ == "__main__":
     grobro_client = grobro.Client(GROBRO_MQTT_CONFIG, FORWARD_MQTT_CONFIG)
     wire_clients(ha_client, grobro_client)
 
+    from grobro.certcheck import CertificateMonitor, _set_snapshot
+
+    certificate_monitor = None
+    if GROBRO_MQTT_CONFIG.use_tls:
+        certificate_monitor = CertificateMonitor(GROBRO_MQTT_CONFIG.host, GROBRO_MQTT_CONFIG.port)
+    else:
+        _set_snapshot({"status": "disabled"})
+
     ingress_server = start_battery_ingress_server()
     try:
+        if certificate_monitor is not None:
+            certificate_monitor.start()
         run_clients(ha_client, grobro_client, SignalHandler())
     finally:
+        if certificate_monitor is not None:
+            certificate_monitor.stop()
         ingress_server.shutdown()
         ingress_server.server_close()
 
