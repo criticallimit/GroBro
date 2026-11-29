@@ -68,6 +68,18 @@ configuration:
   MAX_BAT:
     name: Maximale Batterieanzahl
     description: Maximale Anzahl der in Home Assistant angezeigten Batteriemodule. Automatisch verwendet die erkannte Anzahl.
+  METER_TOPIC:
+    name: "Externer Smart Meter"
+    description: "Exaktes MQTT-Topic mit Leistung in Watt. Leer deaktiviert die Funktion."
+  METER_DEVICE:
+    name: "Smart-Meter-Zielgerät"
+    description: "Seriennummer eines NOAH oder NEXA."
+  METER_JSON_PATH:
+    name: "JSON-Messwertpfad"
+    description: "Optionaler Punktpfad zum Leistungswert; leer bei einer einfachen Zahl."
+  METER_INVERT:
+    name: "Smart-Meter-Vorzeichen umkehren"
+    description: "Aktivieren, wenn der Zähler Einspeisung als positiven Wert meldet."
   READ_ALL_INTERVAL:
     name: Automatische Einstellungsabfrage
     description: "Intervall in Sekunden; 0 deaktiviert die Abfrage. Bei Aktivierung mindestens 60 Sekunden."
