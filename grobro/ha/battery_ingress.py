@@ -1385,9 +1385,13 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self) -> None:  # noqa: N802
+        path = urlsplit(self.path).path.rstrip("/")
+        # Container liveness is loopback-only and exposes no device information.
+        if path == "/healthz" and self.client_address[0] == "127.0.0.1":
+            self._send_body(b"ok", "text/plain; charset=utf-8")
+            return
         if self._reject_untrusted_client():
             return
-        path = urlsplit(self.path).path.rstrip("/")
         if path.endswith("/api/certificate"):
             from grobro.certcheck import certificate_snapshot
             self._send_json(certificate_snapshot())
