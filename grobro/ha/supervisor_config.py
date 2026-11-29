@@ -39,15 +39,6 @@ _ALLOWED_OPTIONS = {
     "REGISTER_DEBUG_MAX_REGISTER",
     "REGISTER_DEBUG_CHANGES_ONLY",
     "DEVICE_TIMEOUT",
-    "READ_ALL_INTERVAL",
-    "METER_ENTITY",
-    "METER_TOPIC",
-    "METER_DEVICE",
-    "METER_JSON_PATH",
-    "METER_INVERT",
-    "METER_LOAD_FIRST",
-    "METER_ONLY_PV",
-    "METER_INTERVAL",
     "MAX_SLOTS",
     "MAX_BAT",
     "AVAILABILITY_SENSOR",
@@ -78,15 +69,6 @@ _DEFAULTS = {
     "REGISTER_DEBUG_MAX_REGISTER": 65535,
     "REGISTER_DEBUG_CHANGES_ONLY": True,
     "DEVICE_TIMEOUT": 120,
-    "READ_ALL_INTERVAL": 0,
-    "METER_ENTITY": "",
-    "METER_TOPIC": "",
-    "METER_DEVICE": "",
-    "METER_JSON_PATH": "",
-    "METER_INVERT": False,
-    "METER_LOAD_FIRST": False,
-    "METER_ONLY_PV": False,
-    "METER_INTERVAL": 9,
     "MAX_SLOTS": 1,
     "MAX_BAT": "auto",
     "AVAILABILITY_SENSOR": False,
@@ -101,9 +83,7 @@ _INT_OPTIONS = {
     "TARGET_MQTT_PORT",
     "REGISTER_DEBUG_MAX_REGISTER",
     "DEVICE_TIMEOUT",
-    "READ_ALL_INTERVAL",
     "MAX_SLOTS",
-    "METER_INTERVAL",
 }
 
 
@@ -268,10 +248,6 @@ def normalize_options(raw: dict) -> dict:
                 raise SupervisorConfigError(
                     "REGISTER_DEBUG_MAX_REGISTER muss zwischen 0 und 65535 liegen"
                 )
-            if key == "METER_INTERVAL" and not 5 <= number <= 20:
-                raise SupervisorConfigError("METER_INTERVAL muss zwischen 5 und 20 liegen")
-            if key == "READ_ALL_INTERVAL" and not 0 <= number <= 86400:
-                raise SupervisorConfigError("READ_ALL_INTERVAL muss zwischen 0 und 86400 liegen")
             if key == "DEVICE_TIMEOUT" and number < 0:
                 raise SupervisorConfigError("DEVICE_TIMEOUT darf nicht negativ sein")
             if key == "MAX_SLOTS" and not 1 <= number <= 9:
@@ -286,14 +262,6 @@ def normalize_options(raw: dict) -> dict:
             text = text.strip()
         if key in {"SOURCE_MQTT_HOST", "TARGET_MQTT_HOST"} and not text:
             raise SupervisorConfigError(f"{key}: MQTT-Host darf nicht leer sein")
-        if key == "METER_ENTITY" and text:
-            from grobro.ha.meter_entity import valid_power_entity_id
-            if not valid_power_entity_id(text):
-                raise SupervisorConfigError("METER_ENTITY muss eine Sensor-Entität sein, z. B. sensor.netzleistung")
-        if key == "METER_TOPIC" and any(char in text for char in ("+", "#", "\x00")):
-            raise SupervisorConfigError("METER_TOPIC muss ein exaktes MQTT-Topic sein")
-        if key == "METER_DEVICE" and text and not text.startswith(("0PVP", "0HVR")):
-            raise SupervisorConfigError("METER_DEVICE muss eine NOAH- oder NEXA-Seriennummer sein")
         if key == "HA_BASE_TOPIC":
             if any(char in text for char in ("+", "#", "\x00")):
                 raise SupervisorConfigError("HA_BASE_TOPIC enthält ungültige MQTT-Zeichen")

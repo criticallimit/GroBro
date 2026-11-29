@@ -179,29 +179,6 @@ class Client:
         # class-level mutable caches and a separate initialization wrapper.
         from grobro.ha.cleanup import initialize_instance_state
         initialize_instance_state(self)
-        from grobro.ha.meter_runtime import ExternalMeter
-        self._external_meter = ExternalMeter.from_env()
-        self._external_meter_timer = None
-        self._entity_meter_reader = None
-        self._load_first = None
-        self._load_first_settings_pending = False
-        self._load_first_enabled = os.getenv("METER_LOAD_FIRST", "").lower() == "true"
-        if self._external_meter:
-            if model.is_family(self._external_meter.device, "noah"):
-                from grobro.ha.load_first_runtime import LoadFirstController
-                try:
-                    interval = int(os.getenv("METER_INTERVAL", "9"))
-                    if not 5 <= interval <= 20:
-                        raise ValueError("out of range")
-                except ValueError:
-                    LOG.warning("Invalid METER_INTERVAL; using 9 seconds")
-                    interval = 9
-                self._load_first = LoadFirstController(
-                    only_pv=os.getenv("METER_ONLY_PV", "").lower() == "true",
-                    interval=interval)
-            elif self._load_first_enabled:
-                LOG.warning("Load First meter regulation supports NOAH only; meter disabled")
-                self._external_meter = None
 
         # Setup target MQTT client for publishing
         LOG.info(
@@ -255,9 +232,6 @@ class Client:
 
         schedule_known_neo_state_probe(self)
         schedule_next_time_sync(self)
-        self.__schedule_periodic_read_all()
-        self.__schedule_external_meter()
-        self.__start_entity_meter_reader()
 
     def stop(self):
         from grobro.ha.timer_runtime import cancel_runtime_timers
@@ -265,8 +239,6 @@ class Client:
         try:
             with runtime_lock(self):
                 self._stopped = True
-                self.__stop_entity_meter_reader()
-                self.__stop_external_meter()
                 from grobro.ha.sensor_cache import flush
                 flush(self, force=True)
                 with self._config_read_lock, self._device_timer_lock:
@@ -497,12 +469,6 @@ class Client:
         retry_pending_device_config(self, device_id)
         self.__refresh_config_if_needed(device_id)
         state_payload = state.payload
-        controller = getattr(self, "_load_first", None)
-        if controller is not None and device_id == self._external_meter.device:
-            now = time.monotonic()
-            for key, name in (("tot_bat_soc_pct", "soc"), ("pv_tot_power", "pv")):
-                if key in state_payload:
-                    controller.observe(name, state_payload[key], now)
         observe_device(device_id)
         live_config = self._config_cache.get(device_id)
         if live_config is not None:
@@ -638,18 +604,6 @@ class Client:
             self.__refresh_device_activity(device_id)
 
             for value in ha_input.payload:
-                controller = getattr(self, "_load_first", None)
-                if controller is not None and device_id == self._external_meter.device:
-                    name = {"slot1_power": "output", "slot1_mode": "mode",
-                            "slot1_enabled": "enabled"}.get(value.name)
-                    if name:
-                        reading = value.value
-                        if name == "output":
-                            try:
-                                reading = int(reading)
-                            except (ValueError, TypeError, OverflowError):
-                                reading = None
-                        controller.observe(name, reading, time.monotonic())
                 if not _should_publish_holding_state(
                     self,
                     device_id,
@@ -775,187 +729,6 @@ class Client:
             raise
         return True
 
-    def __request_read_all(self, device_id: str, known_registers: GroBroRegisters):
-        with self._config_read_lock:
-            active = getattr(self, "_read_all_active", None)
-            if active is None:
-                active = set()
-                self._read_all_active = active
-            if device_id in active:
-                LOG.debug(
-                    "Read All already active for %s, ignoring duplicate request",
-                    device_id,
-                )
-                return
-            active.add(device_id)
-
-        try:
-            # Read each physical register once, even if several entities share it.
-            read_registers: set[int] = set()
-            for name, register in known_registers.holding_registers.items():
-                if name.startswith("slot"):
-                    try:
-                        if int(name[4]) > MAX_SLOTS:
-                            continue
-                    except ValueError:
-                        continue
-
-                pos = register.growatt.position
-                if pos.register_no in read_registers:
-                    continue
-                read_registers.add(pos.register_no)
-                result = self.on_command(
-                    make_modbus_command(
-                        device_id,
-                        GrowattModbusFunction.READ_SINGLE_REGISTER,
-                        pos.register_no,
-                    )
-                )
-                if not publish_succeeded(result):
-                    with self._config_read_lock:
-                        self.__cancel_config_read_sequence(device_id)
-                    LOG.warning(
-                        "%s: MQTT rejected a holding-register read; Read All can be retried",
-                        _device_label(device_id),
-                    )
-                    return
-
-            # Queue all config reads through the same generic path.
-            with self._config_read_lock:
-                self._read_all_active.discard(device_id)
-            if not self.__queue_all_config_reads(device_id, delay=3.0):
-                with self._config_read_lock:
-                    self._read_all_active.discard(device_id)
-        except Exception:
-            with self._config_read_lock:
-                self.__cancel_config_read_sequence(device_id)
-            raise
-
-
-    def __schedule_periodic_read_all(self):
-        from grobro.ha.timer_runtime import daemon_timer
-
-        try:
-            interval = int(os.getenv("READ_ALL_INTERVAL", "0"))
-        except ValueError:
-            LOG.warning("Invalid READ_ALL_INTERVAL; periodic reads disabled")
-            return
-        if interval <= 0 or getattr(self, "_stopped", False):
-            return
-        # Keep the optional background read bounded and avoid aggressive polling.
-        interval = min(86400, max(60, interval))
-        if getattr(self, "_periodic_read_all_timer", None) is not None:
-            return
-        timer = daemon_timer(interval, self.__periodic_read_all)
-        self._periodic_read_all_timer = timer
-        timer.start()
-
-    @guard_runtime
-    def __periodic_read_all(self):
-        self._periodic_read_all_timer = None
-        try:
-            if not self.config_reads_ready or not self.config_reads_ready():
-                return
-            for device_id in tuple(self._device_last_seen):
-                if not self.__has_recent_device_activity(device_id):
-                    continue
-                registers = get_known_registers(device_id)
-                if not registers or model.device_family.is_gateway(device_id):
-                    continue
-                if device_id in self._config_read_inflight or self._config_read_queues.get(device_id):
-                    continue
-                try:
-                    self.__request_read_all(device_id, registers)
-                except Exception:
-                    LOG.exception("Periodic Read All failed for %s", device_id)
-        finally:
-            self.__schedule_periodic_read_all()
-
-    def __start_entity_meter_reader(self):
-        from grobro.ha.meter_entity import EntityMeterReader
-
-        meter = getattr(self, "_external_meter", None)
-        if meter is None or not meter.entity or getattr(self, "_entity_meter_reader", None) is not None:
-            return
-        reader = EntityMeterReader(meter.entity, self.__receive_entity_meter)
-        self._entity_meter_reader = reader
-        reader.start()
-
-    @guard_runtime
-    def __receive_entity_meter(self, reader, reading):
-        if reader is getattr(self, "_entity_meter_reader", None):
-            self._external_meter.receive_entity(reading)
-
-    def __stop_entity_meter_reader(self):
-        reader = getattr(self, "_entity_meter_reader", None)
-        self._entity_meter_reader = None
-        if reader is not None:
-            reader.stop()
-
-    def __schedule_external_meter(self):
-        from grobro.ha.timer_runtime import daemon_timer
-
-        if getattr(self, "_external_meter", None) is None or getattr(self, "_stopped", False):
-            return
-        if getattr(self, "_external_meter_timer", None) is not None:
-            return
-        timer = daemon_timer(1, self.__external_meter_tick)
-        self._external_meter_timer = timer
-        timer.start()
-
-    @guard_runtime
-    def __external_meter_tick(self):
-        self._external_meter_timer = None
-        try:
-            meter = self._external_meter
-            source_ready = bool(self.config_reads_ready and self.config_reads_ready() and self.on_command)
-            live = self.__has_recent_device_activity(meter.device)
-            if not getattr(self, "_ha_mqtt_connected", False) or not live:
-                meter.invalidate()
-            controller = getattr(self, "_load_first", None)
-            from grobro.ha.load_first_runtime import route_meter
-            ready = source_ready and live and getattr(self, "_ha_mqtt_connected", False)
-            route_meter(meter, controller, getattr(self, "_load_first_enabled", False),
-                        self.on_command, self.__write_load_first_power,
-                        ready=ready, now=time.monotonic())
-        except Exception:
-            LOG.exception("External meter update failed")
-        finally:
-            self.__schedule_external_meter()
-
-    def __write_load_first_power(self, target):
-        device = self._external_meter.device
-        result = self.on_command(make_modbus_command(
-            device, GrowattModbusFunction.PRESET_SINGLE_REGISTER, 257, target))
-        if not publish_succeeded(result):
-            return False
-        try:
-            self.on_command(make_modbus_command(
-                device, GrowattModbusFunction.READ_SINGLE_REGISTER, 257))
-        except Exception:
-            LOG.exception("Load First power readback request failed")
-        return True
-
-    def __stop_external_meter(self):
-        timer = getattr(self, "_external_meter_timer", None)
-        if timer is not None:
-            timer.cancel()
-            self._external_meter_timer = None
-        meter = getattr(self, "_external_meter", None)
-        if meter is not None:
-            meter.invalidate()
-            controller = getattr(self, "_load_first", None)
-            if controller is not None:
-                controller.reset()
-                if self._load_first_enabled and not meter.active:
-                    return
-            try:
-                ready = bool(self.on_command and self.config_reads_ready and self.config_reads_ready()
-                             and self.__has_recent_device_activity(meter.device))
-                meter.tick(self.on_command, ready=ready)
-            except Exception:
-                LOG.exception("Could not withdraw external meter reading")
-
     def __reset_config_read_state(self) -> None:
         """Cancel an interrupted Read All/config-read cycle.
 
@@ -1004,77 +777,12 @@ class Client:
 
         from grobro.ha.neo_power_runtime import schedule_known_neo_state_probe
         schedule_known_neo_state_probe(self, delay=0.5)
-        if getattr(self, "_load_first", None) is not None:
-            self.__publish_load_first_switch()
-
-    def __publish_load_first_switch(self):
-        controller = self._load_first
-        device = self._external_meter.device
-        for component, key, name, value, extra in (
-            ("switch", "load_first_enabled", "Load First Regulation", self._load_first_enabled,
-             {"payload_on": "ON", "payload_off": "OFF", "icon": "mdi:home-lightning-bolt"}),
-            ("switch", "load_first_only_pv", "Load First Only PV", controller.only_pv,
-             {"payload_on": "ON", "payload_off": "OFF", "icon": "mdi:solar-power"}),
-            ("number", "load_first_interval", "Load First Interval", controller.interval,
-             {"min": 5, "max": 20, "step": 1, "unit_of_measurement": "s", "mode": "box", "icon": "mdi:timer-outline"}),
-        ):
-            base = f"{HA_BASE_TOPIC}/{component}/grobro/{device}/{key}"
-            discovery = {
-                "name": name, "unique_id": f"grobro_{device}_{key}",
-                "command_topic": f"{base}/set", "state_topic": f"{base}/get",
-                "availability_topic": self._bridge_topic(), **extra,
-            }
-            self._client.publish(f"{HA_BASE_TOPIC}/{component}/grobro_{device}_{key}/config",
-                                 json.dumps(discovery), retain=True)
-            state = ("ON" if value else "OFF") if component == "switch" else str(value)
-            self._client.publish(f"{base}/get", state, retain=True)
-
-    def __set_load_first_setting(self, key, value):
-        if self._load_first_settings_pending:
-            self.__publish_load_first_switch()
-            return
-        from threading import Thread
-        from grobro.ha.supervisor_config import save_addon_options
-        self._load_first_settings_pending = True
-        controller = self._load_first
-
-        def persist():
-            success = False
-            try:
-                save_addon_options({key: value})
-                success = True
-            except Exception:
-                LOG.exception("Could not save Load First setting")
-            finally:
-                with runtime_lock(self):
-                    self._load_first_settings_pending = False
-                    if not getattr(self, "_stopped", False) and self._load_first is controller:
-                        if success:
-                            if key == "METER_LOAD_FIRST":
-                                self._load_first_enabled = value
-                                controller.last_check = None
-                                controller.last_grid = None
-                            elif key == "METER_ONLY_PV":
-                                controller.only_pv = value
-                            elif key == "METER_INTERVAL":
-                                controller.interval = value
-                        self.__publish_load_first_switch()
-
-        try:
-            Thread(target=persist, name="grobro-load-first-settings", daemon=True).start()
-        except (RuntimeError, OSError):
-            self._load_first_settings_pending = False
-            raise
 
     def __subscribe_commands(self, client):
         was_pending = getattr(self, "_command_subscription_pending", False)
         self._command_subscription_pending = True
         try:
-            subscriptions = _command_subscriptions()
-            meter = getattr(self, "_external_meter", None)
-            if meter is not None and meter.topic:
-                subscriptions = [*subscriptions, (meter.topic, 0)]
-            result = client.subscribe(subscriptions)
+            result = client.subscribe(_command_subscriptions())
         except Exception:
             if not was_pending:
                 LOG.exception("Could not subscribe to HA commands; will retry on device activity")
@@ -1108,12 +816,6 @@ class Client:
             # Reconnection will clear and rebuild publication caches.
             self._bridge_online_pending = True
             self._ha_mqtt_connected = False
-            meter = getattr(self, "_external_meter", None)
-            if meter is not None:
-                meter.invalidate()
-            controller = getattr(self, "_load_first", None)
-            if controller is not None:
-                controller.reset()
         LOG.warning("Home Assistant MQTT disconnected; device states will recover on reconnect")
 
     def __on_connect_fail(self, client, userdata):
@@ -1156,10 +858,6 @@ class Client:
                 LOG.exception("Home Assistant command failed on %s", msg.topic)
 
     def __handle_message(self, client, userdata, msg: mqtt.MQTTMessage):
-        meter = getattr(self, "_external_meter", None)
-        if meter is not None and meter.topic and msg.topic == meter.topic:
-            meter.receive(msg.payload, retained=bool(getattr(msg, "retain", False)), now=time.monotonic())
-            return
         # A normal HA Core restart often leaves Mosquitto running, so Paho never
         # reconnects and __on_connect is not called. Home Assistant publishes its
         # MQTT birth message on <discovery-prefix>/status instead. Treat that
@@ -1177,27 +875,6 @@ class Client:
         if len(parts) != 5 or parts[0] not in {"number", "time", "button", "switch", "select", "config"}:
             return
         cmd_type, _, device_id, cmd_name, action = parts
-        settings = {
-            ("switch", "load_first_enabled"): "METER_LOAD_FIRST",
-            ("switch", "load_first_only_pv"): "METER_ONLY_PV",
-            ("number", "load_first_interval"): "METER_INTERVAL",
-        }
-        setting = settings.get((cmd_type, cmd_name))
-        if setting:
-            controller = getattr(self, "_load_first", None)
-            if (controller is not None and device_id == self._external_meter.device
-                    and action == "set" and not getattr(msg, "retain", False)):
-                raw = msg.payload.decode().strip().upper()
-                if cmd_type == "switch":
-                    if raw not in ("ON", "OFF"):
-                        raise ValueError("invalid Load First switch state")
-                    value = raw == "ON"
-                else:
-                    value = int(raw)
-                    if not 5 <= value <= 20:
-                        raise ValueError("invalid Load First interval")
-                self.__set_load_first_setting(setting, value)
-            return
 
         LOG.debug("Received %s %s command %s for device %s", cmd_type, action, cmd_name, device_id)
 
@@ -1209,7 +886,57 @@ class Client:
         # Buttons
         if cmd_type == "button":
             if cmd_name == "read_all":
-                self.__request_read_all(device_id, known_registers)
+                with self._config_read_lock:
+                    active = getattr(self, "_read_all_active", None)
+                    if active is None:
+                        active = set()
+                        self._read_all_active = active
+                    if device_id in active:
+                        LOG.debug(
+                            "Read All already active for %s, ignoring duplicate request",
+                            device_id,
+                        )
+                        return
+                    active.add(device_id)
+
+                try:
+                    # Send all modbus reads first
+                    for name, register in known_registers.holding_registers.items():
+                        if name.startswith("slot"):
+                            try:
+                                if int(name[4]) > MAX_SLOTS:
+                                    continue
+                            except ValueError:
+                                continue
+
+                        pos = register.growatt.position
+                        result = self.on_command(
+                            make_modbus_command(
+                                device_id,
+                                GrowattModbusFunction.READ_SINGLE_REGISTER,
+                                pos.register_no,
+                            )
+                        )
+                        if not publish_succeeded(result):
+                            with self._config_read_lock:
+                                self.__cancel_config_read_sequence(device_id)
+                            LOG.warning(
+                                "%s: MQTT rejected a holding-register read; Read All can be retried",
+                                _device_label(device_id),
+                            )
+                            return
+
+                    # Queue all config reads through the same generic path.
+                    with self._config_read_lock:
+                        self._read_all_active.discard(device_id)
+                    if not self.__queue_all_config_reads(device_id, delay=3.0):
+                        with self._config_read_lock:
+                            self._read_all_active.discard(device_id)
+                except Exception:
+                    with self._config_read_lock:
+                        self.__cancel_config_read_sequence(device_id)
+                    raise
+
                 return
 
             if action == "read":

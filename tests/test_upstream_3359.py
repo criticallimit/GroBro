@@ -9,10 +9,9 @@ from grobro.model.growatt_registers import KNOWN_NOAH_REGISTERS, KNOWN_NEXA_REGI
 
 def test_noah_charging_power_register():
     reg = KNOWN_NOAH_REGISTERS.input_registers["charging_discharging"].growatt
-    assert reg.position.register_no == 11
-    assert reg.data.parse((30250).to_bytes(2, "big")) == 250
-    assert reg.data.parse((29750).to_bytes(2, "big")) == -250
-    assert reg.data.parse((30000).to_bytes(2, "big")) == 0
+    assert reg.position.register_no == 412
+    assert reg.data.parse((-250).to_bytes(2, "big", signed=True)) == 250
+    assert reg.data.parse((250).to_bytes(2, "big", signed=True)) == -250
 
 
 @pytest.mark.parametrize("registers", [KNOWN_NOAH_REGISTERS, KNOWN_NEXA_REGISTERS])

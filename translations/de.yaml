@@ -68,33 +68,6 @@ configuration:
   MAX_BAT:
     name: Maximale Batterieanzahl
     description: Maximale Anzahl der in Home Assistant angezeigten Batteriemodule. Automatisch verwendet die erkannte Anzahl.
-  METER_ENTITY:
-    name: "Smart-Meter-Entität"
-    description: "Home-Assistant-Leistungssensor in W oder kW, z. B. sensor.netzleistung. Hat Vorrang vor MQTT."
-  METER_TOPIC:
-    name: "Externer Smart Meter"
-    description: "Exaktes MQTT-Topic mit Leistung in Watt. Leer deaktiviert die Funktion."
-  METER_DEVICE:
-    name: "Smart-Meter-Zielgerät"
-    description: "Seriennummer eines NOAH oder NEXA."
-  METER_JSON_PATH:
-    name: "JSON-Messwertpfad"
-    description: "Optionaler Punktpfad zum Leistungswert; leer bei einer einfachen Zahl."
-  METER_INVERT:
-    name: "Smart-Meter-Vorzeichen umkehren"
-    description: "Aktivieren, wenn der Zähler Einspeisung als positiven Wert meldet."
-  METER_LOAD_FIRST:
-    name: "Dynamische Leistungsregelung"
-    description: "Regelung für NOAH im Load-First-Modus."
-  METER_ONLY_PV:
-    name: "Nur PV-Leistung"
-    description: "Ausgangsleistung auf PV-Leistung abzüglich 20 W begrenzen."
-  METER_INTERVAL:
-    name: "Regelintervall"
-    description: "Intervall von 5 bis 20 Sekunden."
-  READ_ALL_INTERVAL:
-    name: Automatische Einstellungsabfrage
-    description: "Intervall in Sekunden; 0 deaktiviert die Abfrage. Bei Aktivierung mindestens 60 Sekunden."
   DEVICE_TIMEOUT:
     name: Geräte-Timeout
     description: Mindest-Timeout in Sekunden, bevor Entitäten unavailable werden. Geräte-Meldeintervalle werden automatisch berücksichtigt.

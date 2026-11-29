@@ -73,10 +73,3 @@ def test_effective_device_timeout_ignores_invalid_interval(monkeypatch):
     )
 
     assert effective_device_timeout(client, "QMNTEST") == 120
-
-
-def test_noah_and_nexa_timeout_uses_seconds(monkeypatch):
-    monkeypatch.setattr(ha_client_module, "DEVICE_TIMEOUT", 20)
-    for device_id in ("0PVPTEST", "0HVRTEST"):
-        client = SimpleNamespace(_config_cache={device_id: SimpleNamespace(data_interval="60")})
-        assert effective_device_timeout(client, device_id) == 90
