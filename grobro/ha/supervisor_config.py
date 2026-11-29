@@ -39,6 +39,7 @@ _ALLOWED_OPTIONS = {
     "REGISTER_DEBUG_MAX_REGISTER",
     "REGISTER_DEBUG_CHANGES_ONLY",
     "DEVICE_TIMEOUT",
+    "READ_ALL_INTERVAL",
     "MAX_SLOTS",
     "MAX_BAT",
     "AVAILABILITY_SENSOR",
@@ -69,6 +70,7 @@ _DEFAULTS = {
     "REGISTER_DEBUG_MAX_REGISTER": 65535,
     "REGISTER_DEBUG_CHANGES_ONLY": True,
     "DEVICE_TIMEOUT": 120,
+    "READ_ALL_INTERVAL": 0,
     "MAX_SLOTS": 1,
     "MAX_BAT": "auto",
     "AVAILABILITY_SENSOR": False,
@@ -83,6 +85,7 @@ _INT_OPTIONS = {
     "TARGET_MQTT_PORT",
     "REGISTER_DEBUG_MAX_REGISTER",
     "DEVICE_TIMEOUT",
+    "READ_ALL_INTERVAL",
     "MAX_SLOTS",
 }
 
@@ -248,6 +251,8 @@ def normalize_options(raw: dict) -> dict:
                 raise SupervisorConfigError(
                     "REGISTER_DEBUG_MAX_REGISTER muss zwischen 0 und 65535 liegen"
                 )
+            if key == "READ_ALL_INTERVAL" and not 0 <= number <= 86400:
+                raise SupervisorConfigError("READ_ALL_INTERVAL muss zwischen 0 und 86400 liegen")
             if key == "DEVICE_TIMEOUT" and number < 0:
                 raise SupervisorConfigError("DEVICE_TIMEOUT darf nicht negativ sein")
             if key == "MAX_SLOTS" and not 1 <= number <= 9:
