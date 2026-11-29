@@ -9,13 +9,14 @@ def prepared(now=10):
     return c
 
 
-def test_confirmed_write_and_export_crossing():
+def test_no_confirmation_wait_and_export_crossing():
     c = prepared()
     write = Mock(return_value=True)
     c.tick(100, 10, 10, write, ready=True)
     write.assert_called_once_with(298)
     c.tick(-100, 11, 11, write, ready=True)
-    assert write.call_count == 1
+    assert write.call_args.args == (98,)
+    assert write.call_count == 2
     c.observe("output", 298, 12)
     c.tick(100, 12, 12, write, ready=True)
     c.tick(-100, 13, 13, write, ready=True)
@@ -43,4 +44,13 @@ def test_rejected_write_can_retry():
     c.tick(100, 10, 10, write, ready=True)
     c.tick(100, 19, 19, write, ready=True)
     assert write.call_count == 2
-    assert c.awaiting == (298, 19)
+    assert write.call_args.args == (298,)
+
+
+def test_unchanged_slot_state_remains_usable():
+    c = prepared()
+    c.observe("soc", 80, 80)
+    c.observe("pv", 0, 80)
+    write = Mock(return_value=True)
+    c.tick(100, 80, 80, write, ready=True)
+    write.assert_called_once_with(298)
