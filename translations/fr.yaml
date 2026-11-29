@@ -68,6 +68,9 @@ configuration:
   MAX_BAT:
     name: Nombre maximal de batteries
     description: Nombre maximal de modules batterie affichés dans Home Assistant. Automatique utilise le nombre détecté.
+  READ_ALL_INTERVAL:
+    name: Actualisation automatique des réglages
+    description: "Intervalle en secondes ; 0 désactive la lecture. Minimum de 60 secondes si activé."
   DEVICE_TIMEOUT:
     name: Délai de l'appareil
     description: Délai minimal en secondes avant que les entités deviennent indisponibles. Les intervalles de rapport des appareils sont respectés automatiquement.
