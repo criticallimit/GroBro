@@ -563,6 +563,7 @@ _INDEX_HTML = r"""<!doctype html>
         </div>
         <div class="actions">
           <button id="log-refresh" type="button" class="secondary">Aktualisieren</button>
+          <button id="support-download" type="button" class="secondary">Anonymisiertes Diagnosepaket</button>
           <button id="log-download" type="button" class="secondary">Protokoll herunterladen</button>
           <button id="raw-dump-download" type="button" class="secondary">Raw MQTT Dump herunterladen</button>
           <button id="raw-dump-archive-download" type="button" class="secondary">Raw MQTT Dump (alle Dateien) als ZIP</button>
@@ -1121,6 +1122,22 @@ async function downloadRawDumpArchive(){
     button.disabled=false;
   }
 }
+async function downloadSupport(){
+  const button=document.getElementById("support-download");
+  button.disabled=true;
+  try{
+    const response=await fetch(apiUrl("api/support"),{cache:"no-store"});
+    if(!response.ok)throw new Error(l({de:"Diagnosepaket konnte nicht geladen werden.",en:"Could not load diagnostic bundle."}));
+    const href=URL.createObjectURL(await response.blob());
+    const anchor=document.createElement("a");
+    anchor.href=href;
+    anchor.download="Better-GroBro-Diagnose-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(href),1000);
+  }finally{button.disabled=false;}
+}
 async function loadLogs(){
   const output=logOutput;
   const r=await fetch(apiUrl("api/logs"),{cache:"no-store"});
@@ -1143,6 +1160,7 @@ async function loadLogs(){
   }
 }
 document.getElementById("log-refresh").addEventListener("click",()=>loadLogs().catch(showError));
+document.getElementById("support-download").addEventListener("click",()=>downloadSupport().catch(showError));
 document.getElementById("log-download").addEventListener("click",()=>downloadLogs().catch(showError));
 document.getElementById("raw-dump-download").addEventListener("click",()=>downloadRawDump().catch(showError));
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
@@ -1356,6 +1374,14 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/support"):
+            from grobro.grobro.client import _current_cloud_policy
+            from grobro.ha.support_bundle import build_support_bundle
+            self._send_json(build_support_bundle(
+                get_device_inventory(),
+                cloud_status_snapshot(enabled=_current_cloud_policy().enabled),
+            ))
+            return
         if path.endswith("/api/cloud-status"):
             from grobro.grobro.client import _current_cloud_policy
             self._send_json(cloud_status_snapshot(enabled=_current_cloud_policy().enabled))
