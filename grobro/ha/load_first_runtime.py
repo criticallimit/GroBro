@@ -60,24 +60,13 @@ class LoadFirstController:
 
 
 def route_meter(meter, controller, enabled, send, write, *, ready, now):
-    """Use exactly one control path, selected by the reported slot mode."""
-    from grobro.ha.meter_protocol import make_meter_reading_command
-    from grobro.model.mqtt_config import publish_succeeded
-
+    """Native meter forwarding is independent of the optional automation."""
+    meter.tick(send, ready=ready, now=now)
+    if controller is None:
+        return
     if not ready:
-        if controller is not None:
-            controller.reset()
-        meter.tick(send, ready=False, now=now)
-        return
-    if controller is None or not enabled or not controller.uses_load_first():
-        if controller is not None:
-            controller.reset_schedule()
-        meter.tick(send, ready=True, now=now)
-        return
-    if meter.active:
-        if not publish_succeeded(send(make_meter_reading_command(meter.device, None))):
-            return
-        meter.active = False
-        meter.sent = None
-        meter.pending = True
-    controller.tick(meter.watts, meter.received, now, write, ready=True)
+        controller.reset()
+    elif enabled and controller.uses_load_first():
+        controller.tick(meter.watts, meter.received, now, write, ready=True)
+    else:
+        controller.reset_schedule()
