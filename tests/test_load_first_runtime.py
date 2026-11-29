@@ -54,3 +54,21 @@ def test_unchanged_slot_state_remains_usable():
     write = Mock(return_value=True)
     c.tick(100, 80, 80, write, ready=True)
     write.assert_called_once_with(298)
+
+
+def test_configurable_interval_and_export_override():
+    import pytest
+    for interval in (5, 9, 20):
+        c = prepared()
+        c.interval = interval
+        write = Mock(return_value=True)
+        c.tick(100, 10, 10, write, ready=True)
+        c.tick(100, 10, 10 + interval - 1, write, ready=True)
+        assert write.call_count == 1
+        c.tick(100, 10, 10 + interval, write, ready=True)
+        assert write.call_count == 2
+        c.tick(-100, 10 + interval + 1, 10 + interval + 1, write, ready=True)
+        assert write.call_args.args == (98,)
+    for invalid in (4, 21, 5.5, True):
+        with pytest.raises(ValueError):
+            LoadFirstController(interval=invalid)
