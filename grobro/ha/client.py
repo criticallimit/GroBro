@@ -184,7 +184,6 @@ class Client:
         self._external_meter_timer = None
         self._entity_meter_reader = None
         self._load_first = None
-        self._load_first_poll = None
         if self._external_meter and os.getenv("METER_LOAD_FIRST", "").lower() == "true":
             if model.is_family(self._external_meter.device, "noah"):
                 from grobro.ha.load_first_runtime import LoadFirstController
@@ -909,13 +908,6 @@ class Client:
             else:
                 ready = source_ready and live and getattr(self, "_ha_mqtt_connected", False)
                 now = time.monotonic()
-                if not ready:
-                    self._load_first_poll = None
-                elif self._load_first_poll is None or now - self._load_first_poll >= 9:
-                    self._load_first_poll = now
-                    for register in (256, 257, 258):
-                        self.on_command(make_modbus_command(
-                            meter.device, GrowattModbusFunction.READ_SINGLE_REGISTER, register))
                 controller.tick(meter.watts, meter.received, now,
                                 self.__write_load_first_power, ready=ready)
         except Exception:
@@ -1052,7 +1044,6 @@ class Client:
             controller = getattr(self, "_load_first", None)
             if controller is not None:
                 controller.reset()
-                self._load_first_poll = None
         LOG.warning("Home Assistant MQTT disconnected; device states will recover on reconnect")
 
     def __on_connect_fail(self, client, userdata):
