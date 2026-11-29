@@ -7,9 +7,14 @@ from grobro.ha.load_first import calculate_power
 class LoadFirstController:
     only_pv: bool = False
     maximum: int = 800
+    interval: int = 9
     readings: dict = field(default_factory=dict)
     last_check: float | None = None
     last_grid: int | None = None
+
+    def __post_init__(self):
+        if type(self.interval) is not int or not 5 <= self.interval <= 20:
+            raise ValueError('Load First interval must be 5–20 seconds')
 
     def observe(self, name, value, now):
         if name not in ("soc", "pv", "output", "mode", "enabled"):
@@ -30,7 +35,7 @@ class LoadFirstController:
             return
         crossing = grid < 0 and (self.last_grid is None or self.last_grid >= 0)
         self.last_grid = grid
-        if self.last_check is not None and now - self.last_check < 9 and not crossing:
+        if self.last_check is not None and now - self.last_check < self.interval and not crossing:
             return
         self.last_check = now
         values = {}
