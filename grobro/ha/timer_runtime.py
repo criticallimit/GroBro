@@ -7,6 +7,7 @@ from contextlib import nullcontext
 from functools import wraps
 
 from grobro.ha import client as ha_client_module
+from grobro.model.device_family import uses_noah_protocol
 
 
 def runtime_lock(client):
@@ -56,6 +57,11 @@ def cancel_runtime_timers(client) -> None:
             pass
         client._time_sync_timer = None
 
+    periodic = getattr(client, "_periodic_read_all_timer", None)
+    if periodic is not None:
+        periodic.cancel()
+        client._periodic_read_all_timer = None
+
     neo_probe_timer = getattr(client, "_neo_startup_probe_timer", None)
     if neo_probe_timer is not None:
         try:
@@ -69,20 +75,20 @@ def effective_device_timeout(client, device_id: str) -> float:
     """Return a timeout long enough for the device's configured report interval.
 
     DEVICE_TIMEOUT remains the minimum. Devices such as NEO can report only every
-    few minutes, so use the persisted data_interval plus 20% jitter allowance
+    few minutes, while NOAH/NEXA report in seconds. Use data_interval plus 20% jitter allowance
     (at least 30 seconds) before marking the device unavailable.
     """
     timeout = float(ha_client_module.DEVICE_TIMEOUT)
     config = getattr(client, "_config_cache", {}).get(device_id)
     raw_interval = getattr(config, "data_interval", None) if config is not None else None
     try:
-        interval_minutes = float(raw_interval)
+        interval = float(raw_interval)
     except (TypeError, ValueError):
         return timeout
 
-    if not 0 < interval_minutes <= 60:
+    if not 0 < interval <= 60:
         return timeout
 
-    interval_seconds = interval_minutes * 60.0
+    interval_seconds = interval if uses_noah_protocol(device_id) else interval * 60.0
     grace = max(30.0, interval_seconds * 0.20)
     return max(timeout, interval_seconds + grace)

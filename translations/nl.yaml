@@ -68,6 +68,21 @@ configuration:
   MAX_BAT:
     name: Maximaal aantal batterijen
     description: Maximaal aantal batterijmodules dat in Home Assistant wordt weergegeven. Automatisch gebruikt het gedetecteerde aantal.
+  METER_TOPIC:
+    name: "Externe slimme meter"
+    description: "Exact MQTT-topic met vermogen in watt. Leeg laten om uit te schakelen."
+  METER_DEVICE:
+    name: "Doelapparaat slimme meter"
+    description: "Serienummer van een NOAH of NEXA."
+  METER_JSON_PATH:
+    name: "JSON-meetpad"
+    description: "Optioneel puntpad naar de vermogenswaarde; leeg bij een enkel getal."
+  METER_INVERT:
+    name: "Teken slimme meter omkeren"
+    description: "Inschakelen als de meter teruglevering als positief meldt."
+  READ_ALL_INTERVAL:
+    name: Automatisch instellingen uitlezen
+    description: "Interval in seconden; 0 schakelt het uitlezen uit. Minimaal 60 seconden indien ingeschakeld."
   DEVICE_TIMEOUT:
     name: Apparaattime-out
     description: Minimale time-out in seconden voordat entiteiten niet beschikbaar worden. Rapportage-intervallen van apparaten worden automatisch gerespecteerd.

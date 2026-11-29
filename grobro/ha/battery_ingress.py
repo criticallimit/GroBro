@@ -484,6 +484,11 @@ _INDEX_HTML = r"""<!doctype html>
       <div class="grid">
         <div class="field"><label for="cfg-MAX_SLOTS">Zeitfenster</label><select id="cfg-MAX_SLOTS"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select><div class="help">Anzahl der Batterie-Zeitfenster in Home Assistant.</div></div>
         <div class="field"><label for="cfg-DEVICE_TIMEOUT">Geräte-Timeout (Sekunden)</label><input id="cfg-DEVICE_TIMEOUT" type="number" min="1" step="1"><div class="help">Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.</div></div>
+        <div class="field"><label for="cfg-READ_ALL_INTERVAL">Automatische Einstellungsabfrage (Sekunden)</label><input id="cfg-READ_ALL_INTERVAL" type="number" min="0" max="86400" step="1"><div class="help">0 = aus; bei Aktivierung mindestens 60 Sekunden. Nur aktive Geräte werden abgefragt.</div></div>
+        <div class="field"><label for="cfg-METER_TOPIC">Externer Smart Meter (MQTT-Topic)</label><input id="cfg-METER_TOPIC" type="text"><div class="help">Optional; leer = aus. Nur aktuelle Messwerte in Watt.</div></div>
+        <div class="field"><label for="cfg-METER_DEVICE">Zielgerät (NOAH/NEXA)</label><input id="cfg-METER_DEVICE" type="text"><div class="help">Exakte Seriennummer des Zielgeräts.</div></div>
+        <div class="field"><label for="cfg-METER_JSON_PATH">JSON-Messwertpfad</label><input id="cfg-METER_JSON_PATH" type="text"><div class="help">Leer bei reinem Zahlenwert.</div></div>
+        <div class="field"><label>Smart Meter Vorzeichen</label><div class="check"><input id="cfg-METER_INVERT" type="checkbox">Vorzeichen umkehren</div><div class="help">Standard: Netzbezug positiv, Einspeisung negativ.</div></div>
         <div class="field"><label>Availability-Sensor</label><div class="check"><input id="cfg-AVAILABILITY_SENSOR" type="checkbox">Zusätzlichen Online-Sensor erzeugen</div></div>
         <div class="field"><label for="cfg-HA_BASE_TOPIC">HA Basis-Topic</label><input id="cfg-HA_BASE_TOPIC" type="text"></div>
         <div class="field"><label for="cfg-MQTT_CLIENT_SUFFIX">MQTT Client-Suffix</label><input id="cfg-MQTT_CLIENT_SUFFIX" type="text"></div>
@@ -502,6 +507,7 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label for="cfg-SOURCE_MQTT_USER">Benutzername</label><input id="cfg-SOURCE_MQTT_USER" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_PASS">Passwort</label><input id="cfg-SOURCE_MQTT_PASS" type="password"></div>
         <div class="field"><label>TLS</label><div class="check"><input id="cfg-SOURCE_MQTT_TLS" type="checkbox">TLS aktivieren</div></div>
+        <div class="field"><label>Broker-Zertifikat (laufende Verbindung)</label><div id="certificate-status" role="status">–</div><div class="help">Ablaufdatum und Schlüsseltyp; keine Vertrauensprüfung.</div></div>
       </div>
     </div>
     <div class="card">
@@ -558,6 +564,7 @@ _INDEX_HTML = r"""<!doctype html>
         </div>
         <div class="actions">
           <button id="log-refresh" type="button" class="secondary">Aktualisieren</button>
+          <button id="support-download" type="button" class="secondary">Anonymisiertes Diagnosepaket</button>
           <button id="log-download" type="button" class="secondary">Protokoll herunterladen</button>
           <button id="raw-dump-download" type="button" class="secondary">Raw MQTT Dump herunterladen</button>
           <button id="raw-dump-archive-download" type="button" class="secondary">Raw MQTT Dump (alle Dateien) als ZIP</button>
@@ -719,12 +726,12 @@ const CONFIG_KEYS=[
 "TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_TLS","TARGET_MQTT_USER","TARGET_MQTT_PASS",
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
 "DUMP_MESSAGES","DUMP_DIR","REGISTER_DEBUG","REGISTER_DEBUG_DIR","REGISTER_DEBUG_MAX_REGISTER",
-"REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","MAX_SLOTS","MAX_BAT",
+"REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS","MAX_BAT","METER_TOPIC","METER_DEVICE","METER_JSON_PATH","METER_INVERT",
 "AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION"];
 const BOOL_KEYS=new Set(["SOURCE_MQTT_TLS","TARGET_MQTT_TLS","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER",
 "DUMP_MESSAGES","REGISTER_DEBUG","REGISTER_DEBUG_CHANGES_ONLY",
-"AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION"]);
-const INT_KEYS=new Set(["SOURCE_MQTT_PORT","TARGET_MQTT_PORT","REGISTER_DEBUG_MAX_REGISTER","DEVICE_TIMEOUT","MAX_SLOTS"]);
+"AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION","METER_INVERT"]);
+const INT_KEYS=new Set(["SOURCE_MQTT_PORT","TARGET_MQTT_PORT","REGISTER_DEBUG_MAX_REGISTER","DEVICE_TIMEOUT","READ_ALL_INTERVAL","MAX_SLOTS"]);
 
 function apiUrl(suffix){const path=window.location.pathname.replace(/\/+$/,"");return path+"/"+suffix.replace(/^\/+/, "");}
 function option(value,label,selected){const o=document.createElement("option");o.value=value;o.textContent=label;o.selected=selected;return o;}
@@ -740,6 +747,7 @@ function activateTab(name){
     logTimer=setInterval(()=>loadLogs().catch(()=>{}),5000);
   }
   if(name==="cloud")loadCloudStatus().catch(()=>{});
+  if(name==="mqtt")loadCertificate().catch(()=>{});
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -1003,6 +1011,18 @@ function collectConfigChanges(){
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
 }
+async function loadCertificate(){
+  const target=document.getElementById("certificate-status");
+  const response=await fetch(apiUrl("api/certificate"),{cache:"no-store"});
+  if(!response.ok){target.textContent="–";return;}
+  const data=await response.json();
+  const labels={not_checked:"Noch nicht geprüft",disabled:"TLS deaktiviert",unreachable:"Nicht erreichbar",expired:"Abgelaufen",root_missing:"Root-Zertifikat nicht mitgesendet",expires_soon:"Läuft bald ab",ok:"Ablaufdatum unauffällig"};
+  const parts=[labels[data.status]||"–"];
+  if(data.expires)parts.push(new Date(data.expires).toLocaleString());
+  if(data.key_type)parts.push(data.key_type);
+  if(data.expires&&data.root_included===null)parts.push("Kette nicht prüfbar");
+  target.textContent=parts.join(" · ");
+}
 async function loadCloudStatus(){
   const r=await fetch(apiUrl("api/cloud-status"),{cache:"no-store"});
   if(!r.ok)throw new Error("Cloud status unavailable");
@@ -1116,6 +1136,22 @@ async function downloadRawDumpArchive(){
     button.disabled=false;
   }
 }
+async function downloadSupport(){
+  const button=document.getElementById("support-download");
+  button.disabled=true;
+  try{
+    const response=await fetch(apiUrl("api/support"),{cache:"no-store"});
+    if(!response.ok)throw new Error(l({de:"Diagnosepaket konnte nicht geladen werden.",en:"Could not load diagnostic bundle."}));
+    const href=URL.createObjectURL(await response.blob());
+    const anchor=document.createElement("a");
+    anchor.href=href;
+    anchor.download="Better-GroBro-Diagnose-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(href),1000);
+  }finally{button.disabled=false;}
+}
 async function loadLogs(){
   const output=logOutput;
   const r=await fetch(apiUrl("api/logs"),{cache:"no-store"});
@@ -1138,6 +1174,7 @@ async function loadLogs(){
   }
 }
 document.getElementById("log-refresh").addEventListener("click",()=>loadLogs().catch(showError));
+document.getElementById("support-download").addEventListener("click",()=>downloadSupport().catch(showError));
 document.getElementById("log-download").addEventListener("click",()=>downloadLogs().catch(showError));
 document.getElementById("raw-dump-download").addEventListener("click",()=>downloadRawDump().catch(showError));
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
@@ -1348,9 +1385,25 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         return True
 
     def do_GET(self) -> None:  # noqa: N802
+        path = urlsplit(self.path).path.rstrip("/")
+        # Container liveness is loopback-only and exposes no device information.
+        if path == "/healthz" and self.client_address[0] == "127.0.0.1":
+            self._send_body(b"ok", "text/plain; charset=utf-8")
+            return
         if self._reject_untrusted_client():
             return
-        path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/certificate"):
+            from grobro.certcheck import certificate_snapshot
+            self._send_json(certificate_snapshot())
+            return
+        if path.endswith("/api/support"):
+            from grobro.grobro.client import _current_cloud_policy
+            from grobro.ha.support_bundle import build_support_bundle
+            self._send_json(build_support_bundle(
+                get_device_inventory(),
+                cloud_status_snapshot(enabled=_current_cloud_policy().enabled),
+            ))
+            return
         if path.endswith("/api/cloud-status"):
             from grobro.grobro.client import _current_cloud_policy
             self._send_json(cloud_status_snapshot(enabled=_current_cloud_policy().enabled))

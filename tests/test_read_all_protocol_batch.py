@@ -96,3 +96,21 @@ def test_noah_0103_preserves_words_and_ignores_incomplete_final_word(count, odd_
     result = parser.parse_noah_0103(packet)
     assert result == {"message_type": 0x0103, "device_id": "BZP4N991ML",
                       "registers": values, "register_count": count}
+
+
+def test_read_all_deduplicates_physical_registers(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    with patch("paho.mqtt.client.Client"):
+        target = ha.Client(model.MQTTConfig(host="localhost", port=1883))
+    target.on_command = MagicMock(return_value=(0, None))
+    target.on_config_read = MagicMock()
+    first = SimpleNamespace(growatt=SimpleNamespace(position=SimpleNamespace(register_no=123)))
+    second = SimpleNamespace(growatt=SimpleNamespace(position=SimpleNamespace(register_no=124)))
+    registers = SimpleNamespace(holding_registers={"first": first, "alias": first, "second": second})
+    try:
+        with patch.object(target, "_Client__queue_all_config_reads", return_value=True) as queue:
+            target._Client__request_read_all("QMNTEST", registers)
+            assert target.on_command.call_count == 2
+            queue.assert_called_once_with("QMNTEST", delay=3.0)
+    finally:
+        target.stop()
