@@ -68,6 +68,18 @@ configuration:
   MAX_BAT:
     name: Número máximo de baterías
     description: Número máximo de módulos de batería mostrados en Home Assistant. Automático usa la cantidad detectada.
+  METER_TOPIC:
+    name: "Contador inteligente externo"
+    description: "Tema MQTT exacto con potencia en vatios. Dejar vacío para desactivar."
+  METER_DEVICE:
+    name: "Dispositivo de destino"
+    description: "Número de serie de NOAH o NEXA."
+  METER_JSON_PATH:
+    name: "Ruta JSON de la medición"
+    description: "Ruta opcional al valor de potencia; dejar vacía para un número simple."
+  METER_INVERT:
+    name: "Invertir signo del contador"
+    description: "Activar si el contador indica la exportación como positiva."
   READ_ALL_INTERVAL:
     name: Actualización automática de ajustes
     description: "Intervalo en segundos; 0 desactiva la lectura. Mínimo de 60 segundos si está activada."
