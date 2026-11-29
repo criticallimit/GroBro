@@ -55,3 +55,13 @@ def test_failed_send_and_withdrawal_are_retryable():
     meter.tick(send, ready=True, now=13)
     assert words(send) == (0, 0, 0)
     assert not meter.active
+
+
+def test_meter_rejects_reserved_topics(monkeypatch):
+    monkeypatch.setenv("METER_DEVICE", "0PVPTEST")
+    monkeypatch.setenv("HA_BASE_TOPIC", "homeassistant")
+    for topic in ("homeassistant/status", "homeassistant/number/grobro/0PVPTEST/power/set", "meter/#"):
+        monkeypatch.setenv("METER_TOPIC", topic)
+        assert ExternalMeter.from_env() is None
+    monkeypatch.setenv("METER_TOPIC", "meter/power")
+    assert ExternalMeter.from_env().topic == "meter/power"
