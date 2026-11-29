@@ -68,6 +68,9 @@ configuration:
   MAX_BAT:
     name: Número máximo de baterías
     description: Número máximo de módulos de batería mostrados en Home Assistant. Automático usa la cantidad detectada.
+  METER_ENTITY:
+    name: "Entidad del contador inteligente"
+    description: "Sensor de potencia de Home Assistant en W o kW. Tiene prioridad sobre MQTT."
   METER_TOPIC:
     name: "Contador inteligente externo"
     description: "Tema MQTT exacto con potencia en vatios. Dejar vacío para desactivar."
