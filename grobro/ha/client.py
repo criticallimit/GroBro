@@ -184,8 +184,9 @@ class Client:
         self._external_meter_timer = None
         self._entity_meter_reader = None
         self._load_first = None
-        self._load_first_pv_pending = False
-        if self._external_meter and os.getenv("METER_LOAD_FIRST", "").lower() == "true":
+        self._load_first_settings_pending = False
+        self._load_first_enabled = os.getenv("METER_LOAD_FIRST", "").lower() == "true"
+        if self._external_meter:
             if model.is_family(self._external_meter.device, "noah"):
                 from grobro.ha.load_first_runtime import LoadFirstController
                 try:
@@ -198,7 +199,7 @@ class Client:
                 self._load_first = LoadFirstController(
                     only_pv=os.getenv("METER_ONLY_PV", "").lower() == "true",
                     interval=interval)
-            else:
+            elif self._load_first_enabled:
                 LOG.warning("Load First meter regulation supports NOAH only; meter disabled")
                 self._external_meter = None
 
@@ -912,9 +913,15 @@ class Client:
             if not getattr(self, "_ha_mqtt_connected", False) or not live:
                 meter.invalidate()
             controller = getattr(self, "_load_first", None)
-            if controller is None:
+            if controller is None or not self._load_first_enabled:
                 meter.tick(self.on_command, ready=source_ready and live)
             else:
+                if meter.active:
+                    from grobro.ha.meter_protocol import make_meter_reading_command
+                    if not source_ready or not live or not publish_succeeded(
+                            self.on_command(make_meter_reading_command(meter.device, None))):
+                        return
+                    meter.active = False
                 ready = source_ready and live and getattr(self, "_ha_mqtt_connected", False)
                 now = time.monotonic()
                 controller.tick(meter.watts, meter.received, now,
@@ -948,7 +955,8 @@ class Client:
             controller = getattr(self, "_load_first", None)
             if controller is not None:
                 controller.reset()
-                return
+                if self._load_first_enabled and not meter.active:
+                    return
             try:
                 ready = bool(self.on_command and self.config_reads_ready and self.config_reads_ready()
                              and self.__has_recent_device_activity(meter.device))
@@ -1010,49 +1018,60 @@ class Client:
     def __publish_load_first_switch(self):
         controller = self._load_first
         device = self._external_meter.device
-        base = f"{HA_BASE_TOPIC}/switch/grobro/{device}/load_first_only_pv"
-        discovery = {
-            "name": "Load First Only PV",
-            "unique_id": f"grobro_{device}_load_first_only_pv",
-            "command_topic": f"{base}/set",
-            "state_topic": f"{base}/get",
-            "availability_topic": self._bridge_topic(),
-            "payload_on": "ON",
-            "payload_off": "OFF",
-            "icon": "mdi:solar-power",
-        }
-        self._client.publish(f"{HA_BASE_TOPIC}/switch/grobro_{device}_load_first_only_pv/config",
-                             json.dumps(discovery), retain=True)
-        self._client.publish(f"{base}/get", "ON" if controller.only_pv else "OFF", retain=True)
+        for component, key, name, value, extra in (
+            ("switch", "load_first_enabled", "Load First Regulation", self._load_first_enabled,
+             {"payload_on": "ON", "payload_off": "OFF", "icon": "mdi:home-lightning-bolt"}),
+            ("switch", "load_first_only_pv", "Load First Only PV", controller.only_pv,
+             {"payload_on": "ON", "payload_off": "OFF", "icon": "mdi:solar-power"}),
+            ("number", "load_first_interval", "Load First Interval", controller.interval,
+             {"min": 5, "max": 20, "step": 1, "unit_of_measurement": "s", "mode": "box", "icon": "mdi:timer-outline"}),
+        ):
+            base = f"{HA_BASE_TOPIC}/{component}/grobro/{device}/{key}"
+            discovery = {
+                "name": name, "unique_id": f"grobro_{device}_{key}",
+                "command_topic": f"{base}/set", "state_topic": f"{base}/get",
+                "availability_topic": self._bridge_topic(), **extra,
+            }
+            self._client.publish(f"{HA_BASE_TOPIC}/{component}/grobro_{device}_{key}/config",
+                                 json.dumps(discovery), retain=True)
+            state = ("ON" if value else "OFF") if component == "switch" else str(value)
+            self._client.publish(f"{base}/get", state, retain=True)
 
-    def __set_load_first_only_pv(self, enabled):
-        # Supervisor I/O must not block telemetry or the controller timer.
-        if self._load_first_pv_pending:
+    def __set_load_first_setting(self, key, value):
+        if self._load_first_settings_pending:
+            self.__publish_load_first_switch()
             return
         from threading import Thread
         from grobro.ha.supervisor_config import save_addon_options
-        self._load_first_pv_pending = True
+        self._load_first_settings_pending = True
         controller = self._load_first
 
         def persist():
             success = False
             try:
-                save_addon_options({"METER_ONLY_PV": enabled})
+                save_addon_options({key: value})
                 success = True
             except Exception:
-                LOG.exception("Could not save Load First PV-only setting")
+                LOG.exception("Could not save Load First setting")
             finally:
                 with runtime_lock(self):
-                    self._load_first_pv_pending = False
+                    self._load_first_settings_pending = False
                     if not getattr(self, "_stopped", False) and self._load_first is controller:
                         if success:
-                            controller.only_pv = enabled
+                            if key == "METER_LOAD_FIRST":
+                                self._load_first_enabled = value
+                                controller.last_check = None
+                                controller.last_grid = None
+                            elif key == "METER_ONLY_PV":
+                                controller.only_pv = value
+                            elif key == "METER_INTERVAL":
+                                controller.interval = value
                         self.__publish_load_first_switch()
 
         try:
-            Thread(target=persist, name="grobro-load-first-pv", daemon=True).start()
+            Thread(target=persist, name="grobro-load-first-settings", daemon=True).start()
         except (RuntimeError, OSError):
-            self._load_first_pv_pending = False
+            self._load_first_settings_pending = False
             raise
 
     def __subscribe_commands(self, client):
@@ -1166,14 +1185,26 @@ class Client:
         if len(parts) != 5 or parts[0] not in {"number", "time", "button", "switch", "select", "config"}:
             return
         cmd_type, _, device_id, cmd_name, action = parts
-        if cmd_type == "switch" and cmd_name == "load_first_only_pv":
+        settings = {
+            ("switch", "load_first_enabled"): "METER_LOAD_FIRST",
+            ("switch", "load_first_only_pv"): "METER_ONLY_PV",
+            ("number", "load_first_interval"): "METER_INTERVAL",
+        }
+        setting = settings.get((cmd_type, cmd_name))
+        if setting:
             controller = getattr(self, "_load_first", None)
             if (controller is not None and device_id == self._external_meter.device
                     and action == "set" and not getattr(msg, "retain", False)):
                 raw = msg.payload.decode().strip().upper()
-                if raw not in ("ON", "OFF"):
-                    raise ValueError("invalid PV-only switch state")
-                self.__set_load_first_only_pv(raw == "ON")
+                if cmd_type == "switch":
+                    if raw not in ("ON", "OFF"):
+                        raise ValueError("invalid Load First switch state")
+                    value = raw == "ON"
+                else:
+                    value = int(raw)
+                    if not 5 <= value <= 20:
+                        raise ValueError("invalid Load First interval")
+                self.__set_load_first_setting(setting, value)
             return
 
         LOG.debug("Received %s %s command %s for device %s", cmd_type, action, cmd_name, device_id)
