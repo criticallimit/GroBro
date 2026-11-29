@@ -40,6 +40,7 @@ _ALLOWED_OPTIONS = {
     "REGISTER_DEBUG_CHANGES_ONLY",
     "DEVICE_TIMEOUT",
     "READ_ALL_INTERVAL",
+    "METER_ENTITY",
     "METER_TOPIC",
     "METER_DEVICE",
     "METER_JSON_PATH",
@@ -75,6 +76,7 @@ _DEFAULTS = {
     "REGISTER_DEBUG_CHANGES_ONLY": True,
     "DEVICE_TIMEOUT": 120,
     "READ_ALL_INTERVAL": 0,
+    "METER_ENTITY": "",
     "METER_TOPIC": "",
     "METER_DEVICE": "",
     "METER_JSON_PATH": "",
@@ -275,6 +277,10 @@ def normalize_options(raw: dict) -> dict:
             text = text.strip()
         if key in {"SOURCE_MQTT_HOST", "TARGET_MQTT_HOST"} and not text:
             raise SupervisorConfigError(f"{key}: MQTT-Host darf nicht leer sein")
+        if key == "METER_ENTITY" and text:
+            from grobro.ha.meter_entity import valid_power_entity_id
+            if not valid_power_entity_id(text):
+                raise SupervisorConfigError("METER_ENTITY muss eine Sensor-Entität sein, z. B. sensor.netzleistung")
         if key == "METER_TOPIC" and any(char in text for char in ("+", "#", "\x00")):
             raise SupervisorConfigError("METER_TOPIC muss ein exaktes MQTT-Topic sein")
         if key == "METER_DEVICE" and text and not text.startswith(("0PVP", "0HVR")):
