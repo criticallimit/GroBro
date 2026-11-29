@@ -187,8 +187,16 @@ class Client:
         if self._external_meter and os.getenv("METER_LOAD_FIRST", "").lower() == "true":
             if model.is_family(self._external_meter.device, "noah"):
                 from grobro.ha.load_first_runtime import LoadFirstController
+                try:
+                    interval = int(os.getenv("METER_INTERVAL", "9"))
+                    if not 5 <= interval <= 20:
+                        raise ValueError("out of range")
+                except ValueError:
+                    LOG.warning("Invalid METER_INTERVAL; using 9 seconds")
+                    interval = 9
                 self._load_first = LoadFirstController(
-                    only_pv=os.getenv("METER_ONLY_PV", "").lower() == "true")
+                    only_pv=os.getenv("METER_ONLY_PV", "").lower() == "true",
+                    interval=interval)
             else:
                 LOG.warning("Load First meter regulation supports NOAH only; meter disabled")
                 self._external_meter = None
