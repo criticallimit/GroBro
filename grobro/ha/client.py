@@ -183,6 +183,16 @@ class Client:
         self._external_meter = ExternalMeter.from_env()
         self._external_meter_timer = None
         self._entity_meter_reader = None
+        self._load_first = None
+        self._load_first_poll = None
+        if self._external_meter and os.getenv("METER_LOAD_FIRST", "").lower() == "true":
+            if model.is_family(self._external_meter.device, "noah"):
+                from grobro.ha.load_first_runtime import LoadFirstController
+                self._load_first = LoadFirstController(
+                    only_pv=os.getenv("METER_ONLY_PV", "").lower() == "true")
+            else:
+                LOG.warning("Load First meter regulation supports NOAH only; meter disabled")
+                self._external_meter = None
 
         # Setup target MQTT client for publishing
         LOG.info(
@@ -478,6 +488,12 @@ class Client:
         retry_pending_device_config(self, device_id)
         self.__refresh_config_if_needed(device_id)
         state_payload = state.payload
+        controller = getattr(self, "_load_first", None)
+        if controller is not None and device_id == self._external_meter.device:
+            now = time.monotonic()
+            for key, name in (("tot_bat_soc_pct", "soc"), ("pv_tot_power", "pv")):
+                if key in state_payload:
+                    controller.observe(name, state_payload[key], now)
         observe_device(device_id)
         live_config = self._config_cache.get(device_id)
         if live_config is not None:
@@ -613,6 +629,18 @@ class Client:
             self.__refresh_device_activity(device_id)
 
             for value in ha_input.payload:
+                controller = getattr(self, "_load_first", None)
+                if controller is not None and device_id == self._external_meter.device:
+                    name = {"slot1_power": "output", "slot1_mode": "mode",
+                            "slot1_enabled": "enabled"}.get(value.name)
+                    if name:
+                        reading = value.value
+                        if name == "output":
+                            try:
+                                reading = int(reading)
+                            except (ValueError, TypeError, OverflowError):
+                                reading = None
+                        controller.observe(name, reading, time.monotonic())
                 if not _should_publish_holding_state(
                     self,
                     device_id,
@@ -875,11 +903,38 @@ class Client:
             live = self.__has_recent_device_activity(meter.device)
             if not getattr(self, "_ha_mqtt_connected", False) or not live:
                 meter.invalidate()
-            meter.tick(self.on_command, ready=source_ready and live)
+            controller = getattr(self, "_load_first", None)
+            if controller is None:
+                meter.tick(self.on_command, ready=source_ready and live)
+            else:
+                ready = source_ready and live and getattr(self, "_ha_mqtt_connected", False)
+                now = time.monotonic()
+                if not ready:
+                    self._load_first_poll = None
+                elif self._load_first_poll is None or now - self._load_first_poll >= 9:
+                    self._load_first_poll = now
+                    for register in (256, 257, 258):
+                        self.on_command(make_modbus_command(
+                            meter.device, GrowattModbusFunction.READ_SINGLE_REGISTER, register))
+                controller.tick(meter.watts, meter.received, now,
+                                self.__write_load_first_power, ready=ready)
         except Exception:
             LOG.exception("External meter update failed")
         finally:
             self.__schedule_external_meter()
+
+    def __write_load_first_power(self, target):
+        device = self._external_meter.device
+        result = self.on_command(make_modbus_command(
+            device, GrowattModbusFunction.PRESET_SINGLE_REGISTER, 257, target))
+        if not publish_succeeded(result):
+            return False
+        try:
+            self.on_command(make_modbus_command(
+                device, GrowattModbusFunction.READ_SINGLE_REGISTER, 257))
+        except Exception:
+            LOG.exception("Load First power readback request failed")
+        return True
 
     def __stop_external_meter(self):
         timer = getattr(self, "_external_meter_timer", None)
@@ -889,6 +944,10 @@ class Client:
         meter = getattr(self, "_external_meter", None)
         if meter is not None:
             meter.invalidate()
+            controller = getattr(self, "_load_first", None)
+            if controller is not None:
+                controller.reset()
+                return
             try:
                 ready = bool(self.on_command and self.config_reads_ready and self.config_reads_ready()
                              and self.__has_recent_device_activity(meter.device))
@@ -990,6 +1049,10 @@ class Client:
             meter = getattr(self, "_external_meter", None)
             if meter is not None:
                 meter.invalidate()
+            controller = getattr(self, "_load_first", None)
+            if controller is not None:
+                controller.reset()
+                self._load_first_poll = None
         LOG.warning("Home Assistant MQTT disconnected; device states will recover on reconnect")
 
     def __on_connect_fail(self, client, userdata):
