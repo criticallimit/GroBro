@@ -878,3 +878,110 @@ def test_ingress_raw_dump_archive_skips_one_rotated_away_segment(tmp_path, monke
     finally:
         server.shutdown()
         server.server_close()
+
+
+def test_ingress_cloud_traffic_includes_current_and_rotated_bytes(tmp_path, monkeypatch):
+    dump_dir = tmp_path / "dump"
+    dump_dir.mkdir()
+    expected = {
+        "noah_mqtt_traffic.jsonl.3": b'{"message":"oldest"}\n',
+        "noah_mqtt_traffic.jsonl.2": b'{"message":"older"}\n',
+        "noah_mqtt_traffic.jsonl.1": b'{"message":"previous"}\n',
+        "noah_mqtt_traffic.jsonl": b'{"message":"current"}\n',
+    }
+    for name, payload in expected.items():
+        (dump_dir / name).write_bytes(payload)
+    monkeypatch.setattr(
+        battery_ingress, "get_addon_options",
+        lambda: {"options": {"REGISTER_DEBUG_DIR": str(dump_dir)}},
+    )
+    server = start_battery_ingress_server(0)
+    try:
+        _, port = server.server_address
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/cloud-traffic", timeout=3
+        ) as response:
+            assert response.status == 200
+            assert response.headers["Content-Type"] == "application/zip"
+            assert "attachment;" in response.headers["Content-Disposition"]
+            archive_bytes = response.read()
+        with zipfile.ZipFile(io.BytesIO(archive_bytes)) as archive:
+            assert archive.namelist() == list(expected)
+            assert {name: archive.read(name) for name in archive.namelist()} == expected
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_ingress_cloud_traffic_supports_backup_only(tmp_path, monkeypatch):
+    (tmp_path / "noah_mqtt_traffic.jsonl.1").write_bytes(b"old\n")
+    monkeypatch.setattr(
+        battery_ingress, "get_addon_options",
+        lambda: {"options": {"REGISTER_DEBUG_DIR": str(tmp_path)}},
+    )
+    server = start_battery_ingress_server(0)
+    try:
+        _, port = server.server_address
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/cloud-traffic", timeout=3
+        ) as response:
+            with zipfile.ZipFile(io.BytesIO(response.read())) as archive:
+                assert archive.namelist() == ["noah_mqtt_traffic.jsonl.1"]
+                assert archive.read("noah_mqtt_traffic.jsonl.1") == b"old\n"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_ingress_cloud_traffic_missing_returns_404(tmp_path, monkeypatch):
+    monkeypatch.setattr(
+        battery_ingress, "get_addon_options",
+        lambda: {"options": {"REGISTER_DEBUG_DIR": str(tmp_path)}},
+    )
+    server = start_battery_ingress_server(0)
+    try:
+        _, port = server.server_address
+        try:
+            urllib.request.urlopen(
+                f"http://127.0.0.1:{port}/api/cloud-traffic", timeout=3
+            )
+            assert False, "expected HTTP 404"
+        except urllib.error.HTTPError as exc:
+            assert exc.code == 404
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_ingress_cloud_traffic_excludes_symlink_escape(tmp_path, monkeypatch):
+    dump_dir = tmp_path / "dump"
+    dump_dir.mkdir()
+    secret = tmp_path / "secret.txt"
+    secret.write_text("do not expose")
+    (dump_dir / "noah_mqtt_traffic.jsonl.1").symlink_to(secret)
+    (dump_dir / "noah_mqtt_traffic.jsonl").write_bytes(b"safe\n")
+    monkeypatch.setattr(
+        battery_ingress, "get_addon_options",
+        lambda: {"options": {"REGISTER_DEBUG_DIR": str(dump_dir)}},
+    )
+    server = start_battery_ingress_server(0)
+    try:
+        _, port = server.server_address
+        with urllib.request.urlopen(
+            f"http://127.0.0.1:{port}/api/cloud-traffic", timeout=3
+        ) as response:
+            with zipfile.ZipFile(io.BytesIO(response.read())) as archive:
+                assert archive.namelist() == ["noah_mqtt_traffic.jsonl"]
+                assert archive.read("noah_mqtt_traffic.jsonl") == b"safe\n"
+    finally:
+        server.shutdown()
+        server.server_close()
+
+
+def test_ingress_cloud_traffic_button_keeps_existing_downloads():
+    html = battery_ingress._INDEX_HTML
+    assert 'id="cloud-traffic-download"' in html
+    assert 'apiUrl("api/cloud-traffic")' in html
+    assert 'document.getElementById("cloud-traffic-download").addEventListener' in html
+    assert 'id="raw-dump-download"' in html
+    assert 'id="raw-dump-archive-download"' in html
