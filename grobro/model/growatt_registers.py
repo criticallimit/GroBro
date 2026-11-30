@@ -45,6 +45,7 @@ _INT_DATA_TYPES = frozenset(
 class GrowattRegisterFloatOptions(BaseModel):
     delta: float = 1
     multiplier: float = 1
+    unavailable: Optional[int] = None
 
 
 class GrowattRegisterEnumOptions(BaseModel):
@@ -87,6 +88,8 @@ class GrowattRegisterDataType(BaseModel):
             else:
                 float_options = self.float_options
                 if float_options:
+                    if float_options.unavailable is not None and value == float_options.unavailable:
+                        return None
                     value *= float_options.multiplier
                     value += float_options.delta
             return round(value, 3)
