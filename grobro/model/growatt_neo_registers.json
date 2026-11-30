@@ -1650,11 +1650,7 @@
           "size": 2
         },
         "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": 0.0,
-            "multiplier": 1.0
-          }
+          "data_type": "POWER_FACTOR"
         }
       },
       "homeassistant": {
