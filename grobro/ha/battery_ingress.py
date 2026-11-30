@@ -561,6 +561,7 @@ _INDEX_HTML = r"""<!doctype html>
           <button id="log-download" type="button" class="secondary">Protokoll herunterladen</button>
           <button id="raw-dump-download" type="button" class="secondary">Raw MQTT Dump herunterladen</button>
           <button id="raw-dump-archive-download" type="button" class="secondary">Raw MQTT Dump (alle Dateien) als ZIP</button>
+          <button id="cloud-traffic-download" type="button" class="secondary">Cloud-Kommunikation als ZIP</button>
         </div>
       </div>
       <p class="section-note">Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.</p>
@@ -1116,6 +1117,29 @@ async function downloadRawDumpArchive(){
     button.disabled=false;
   }
 }
+async function downloadCloudTraffic(){
+  const button=document.getElementById("cloud-traffic-download-download");
+  button.disabled=true;
+  try{
+    const response=await fetch(apiUrl("api/cloud-traffic"),{cache:"no-store"});
+    if(!response.ok){
+      let message=l({de:"Keine NOAH-Aufzeichnung vorhanden. Bitte den passiven Register-Debugger unter Diagnose aktivieren.",en:"No NOAH capture available. Enable the passive register debugger in Diagnostics."});
+      try{const data=await response.json();if(data.error)message=data.error;}catch(_error){}
+      throw new Error(message);
+    }
+    const file=await response.blob();
+    const href=URL.createObjectURL(file);
+    const anchor=document.createElement("a");
+    anchor.href=href;
+    anchor.download="Better-GroBro-Cloud-Kommunikation-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
+    document.body.append(anchor);
+    anchor.click();
+    anchor.remove();
+    setTimeout(()=>URL.revokeObjectURL(href),1000);
+  }finally{
+    button.disabled=false;
+  }
+}
 async function loadLogs(){
   const output=logOutput;
   const r=await fetch(apiUrl("api/logs"),{cache:"no-store"});
@@ -1141,6 +1165,7 @@ document.getElementById("log-refresh").addEventListener("click",()=>loadLogs().c
 document.getElementById("log-download").addEventListener("click",()=>downloadLogs().catch(showError));
 document.getElementById("raw-dump-download").addEventListener("click",()=>downloadRawDump().catch(showError));
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
+document.getElementById("cloud-traffic-download").addEventListener("click",()=>downloadCloudTraffic().catch(showError));
 function showError(error){showMessage("config-message",error.message||String(error),"error");}
 loadConfig().then(loadBatteries).then(loadOverviewLogs).catch(showError);
 setInterval(()=>{
@@ -1333,6 +1358,74 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
             else:
                 self._send_json({"error": "Raw MQTT Dump-Archiv konnte nicht erstellt werden"}, HTTPStatus.BAD_GATEWAY)
 
+    def _send_cloud_traffic(self) -> None:
+        """Export passive NOAH traffic and its rotation backups as one ZIP."""
+        try:
+            options = get_addon_options()["options"]
+            root = os.path.realpath(str(options.get("REGISTER_DEBUG_DIR") or "/share/GroBro/register_debug"))
+        except (SupervisorConfigError, KeyError, TypeError, ValueError):
+            self._send_json({"error": "Register-Debug-Konfiguration konnte nicht geladen werden"}, HTTPStatus.BAD_GATEWAY)
+            return
+
+        names = ("noah_mqtt_traffic.jsonl.3", "noah_mqtt_traffic.jsonl.2", "noah_mqtt_traffic.jsonl.1", "noah_mqtt_traffic.jsonl")
+        paths = []
+        for name in names:
+            path = os.path.realpath(os.path.join(root, name))
+            if os.path.commonpath((root, path)) != root:
+                continue
+            if os.path.isfile(path):
+                paths.append((name, path))
+        if not paths:
+            self._send_json({"error": "Noch keine NOAH-Aufzeichnung vorhanden. Passiven Register-Debugger unter Diagnose aktivieren."}, HTTPStatus.NOT_FOUND)
+            return
+
+        headers_sent = False
+        try:
+            # Disk-backed temporary file: no 40 MB HTTP/ZIP payload in RAM.
+            with tempfile.TemporaryFile() as archive:
+                archived_files = 0
+                with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zipped:
+                    for name, path in paths:
+                        try:
+                            with open(path, "rb") as source, zipped.open(name, "w") as target:
+                                # Keep the snapshot to the size observed at open.
+                                remaining = os.fstat(source.fileno()).st_size
+                                while remaining:
+                                    block = source.read(min(65536, remaining))
+                                    if not block:
+                                        break
+                                    target.write(block)
+                                    remaining -= len(block)
+                            archived_files += 1
+                        except FileNotFoundError:
+                            # Rotation can remove an older backup between the
+                            # directory scan and opening the file.
+                            LOG.info("NOAH capture segment rotated during ZIP export: %s", name)
+                if not archived_files:
+                    self._send_json({"error": "Noch keine NOAH-Aufzeichnung vorhanden. Passiven Register-Debugger unter Diagnose aktivieren."}, HTTPStatus.NOT_FOUND)
+                    return
+                length = archive.tell()
+                archive.seek(0)
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "application/zip")
+                self.send_header("Content-Disposition", 'attachment; filename="Better-GroBro-Cloud-Kommunikation.zip"')
+                self.send_header("Content-Length", str(length))
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.end_headers()
+                headers_sent = True
+                while True:
+                    chunk = archive.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+        except OSError as exc:
+            LOG.warning("Could not export NOAH traffic archive (%s)", type(exc).__name__)
+            if headers_sent:
+                self.close_connection = True
+            else:
+                self._send_json({"error": "NOAH-Kommunikationsarchiv konnte nicht erstellt werden"}, HTTPStatus.BAD_GATEWAY)
+
     def _send_json(self, payload: object, status: HTTPStatus = HTTPStatus.OK) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode()
         self._send_body(body, "application/json; charset=utf-8", status)
@@ -1371,6 +1464,9 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json(get_current_process_logs())
             except SupervisorConfigError as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
+            return
+        if path.endswith("/api/cloud-traffic"):
+            self._send_cloud_traffic()
             return
         if path.endswith("/api/raw-dump-archive"):
             self._send_raw_dump_archive()
