@@ -566,6 +566,7 @@ _INDEX_HTML = r"""<!doctype html>
       </div>
       <p class="section-note">Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.</p>
       <p class="section-note">Der Raw MQTT Dump enthält unveränderte Geräte-Nachrichten und kann vertrauliche Daten enthalten. Nur zur privaten Diagnose weitergeben.</p>
+      <div id="cloud-download-message" class="status" role="status" hidden></div>
       <pre id="log-output" class="log-output">Protokoll wird geladen…</pre>
     </div>
   </section>
@@ -1118,7 +1119,7 @@ async function downloadRawDumpArchive(){
   }
 }
 async function downloadCloudTraffic(){
-  const button=document.getElementById("cloud-traffic-download-download");
+  const button=document.getElementById("cloud-traffic-download");
   button.disabled=true;
   try{
     const response=await fetch(apiUrl("api/cloud-traffic"),{cache:"no-store"});
@@ -1165,7 +1166,7 @@ document.getElementById("log-refresh").addEventListener("click",()=>loadLogs().c
 document.getElementById("log-download").addEventListener("click",()=>downloadLogs().catch(showError));
 document.getElementById("raw-dump-download").addEventListener("click",()=>downloadRawDump().catch(showError));
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
-document.getElementById("cloud-traffic-download").addEventListener("click",()=>downloadCloudTraffic().catch(showError));
+document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
 function showError(error){showMessage("config-message",error.message||String(error),"error");}
 loadConfig().then(loadBatteries).then(loadOverviewLogs).catch(showError);
 setInterval(()=>{
