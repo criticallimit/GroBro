@@ -2312,7 +2312,8 @@
           "data_type": "FLOAT",
           "float_options": {
             "delta": -30000,
-            "multiplier": 1
+            "multiplier": 1,
+            "unavailable": 0
           }
         }
       },
