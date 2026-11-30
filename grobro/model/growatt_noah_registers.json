@@ -2300,6 +2300,31 @@
         "unit_of_measurement": "%",
         "icon": "mdi:battery-heart-variant"
       }
+    },
+    "meter_power": {
+      "growatt": {
+        "position": {
+          "register_no": 19,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "FLOAT",
+          "float_options": {
+            "delta": -30000,
+            "multiplier": 1,
+            "unavailable": 0
+          }
+        }
+      },
+      "homeassistant": {
+        "name": "Smart Meter Power",
+        "publish": true,
+        "state_class": "measurement",
+        "device_class": "power",
+        "unit_of_measurement": "W",
+        "icon": "mdi:meter-electric"
+      }
     }
   }
 }
