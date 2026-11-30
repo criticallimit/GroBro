@@ -14,6 +14,7 @@ class GrowattRegisterDataTypes(str, Enum):
     SIGNED_FLOAT = "SIGNED_FLOAT"
     SIGNED_INT = "SIGNED_INT"
     TIME_HHMM = "TIME_HHMM"
+    POWER_FACTOR = "POWER_FACTOR"
 
 
 class GrowattRegisterEnumTypes(str, Enum):
@@ -93,6 +94,11 @@ class GrowattRegisterDataType(BaseModel):
                     value *= float_options.multiplier
                     value += float_options.delta
             return round(value, 3)
+
+        if data_type == GrowattRegisterDataTypes.POWER_FACTOR:
+            if len(raw) != 2 or value > 20000:
+                return None
+            return round((value - 10000 if value > 10000 else value) / 10000, 4)
 
         if data_type == GrowattRegisterDataTypes.TIME_HHMM:
             hour = (value >> 8) & 0xFF
