@@ -225,24 +225,32 @@ class Client:
     _forward_mqtt_config: model.MQTTConfig
 
     def __init__(self, grobro_mqtt: MQTTConfig, forward_mqtt: MQTTConfig):
-        LOG.info(
-            "Starting Better GroBro MQTT connection to %s:%s",
-            grobro_mqtt.host,
-            grobro_mqtt.port,
-        )
-        client_id_suffix = os.getenv("MQTT_CLIENT_SUFFIX", "")
-        client_id = f"grobro-grobro{('-' + client_id_suffix) if client_id_suffix else ''}"
+        broker_mode = os.getenv("DEVICE_BROKER", "external").strip().lower()
+        self._async_cloud = broker_mode == "builtin"
+        if broker_mode == "builtin":
+            from grobro.broker.transport import BuiltinTransport
+            self._client = BuiltinTransport()
+        elif broker_mode == "external":
+            LOG.info(
+                "Starting Better GroBro MQTT connection to %s:%s",
+                grobro_mqtt.host,
+                grobro_mqtt.port,
+            )
+            client_id_suffix = os.getenv("MQTT_CLIENT_SUFFIX", "")
+            client_id = f"grobro-grobro{('-' + client_id_suffix) if client_id_suffix else ''}"
 
-        self._client = mqtt.Client(
-            client_id=client_id,
-            callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            protocol=mqtt.MQTTv5,
-        )
+            self._client = mqtt.Client(
+                client_id=client_id,
+                callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+                protocol=mqtt.MQTTv5,
+            )
 
-        if grobro_mqtt.username:
-            self._client.username_pw_set(grobro_mqtt.username, grobro_mqtt.password)
-        grobro_mqtt.configure_tls(self._client)
-        self._client.connect_async(grobro_mqtt.host, grobro_mqtt.port, 60)
+            if grobro_mqtt.username:
+                self._client.username_pw_set(grobro_mqtt.username, grobro_mqtt.password)
+            grobro_mqtt.configure_tls(self._client)
+            self._client.connect_async(grobro_mqtt.host, grobro_mqtt.port, 60)
+        else:
+            raise ValueError("DEVICE_BROKER must be external or builtin")
         self._client.on_message = self.__on_message
         self._client.on_connect = self.__on_connect
         self._client.on_connect_fail = self.__on_connect_fail
@@ -270,6 +278,12 @@ class Client:
         self._config_ack_tracking_disabled: set[str] = set()
         self._pending_config_lock = threading.Lock()
         self._config_write_readback_timers: dict[tuple[str, int], threading.Timer] = {}
+
+    def set_external_publish(self, publish):
+        """Route non-device publications through the HA broker in builtin mode."""
+        from grobro.broker.transport import BuiltinTransport
+        if isinstance(self._client, BuiltinTransport):
+            self._client.external_publish = publish
 
     def start(self):
         LOG.debug("GroBro: Start")
@@ -830,6 +844,10 @@ class Client:
                         except Exception as exc:
                             LOG.warning("Could not update device metadata for %s register %s (%s)", cfg["device_id"], register_no, type(exc).__name__)
 
+                    if register_no in (17, 18):
+                        from grobro.cloud_setup.local_endpoint_probe import note_config_reply
+                        note_config_reply(cfg["device_id"], register_no, value)
+
                     # Preserve live readback topics, but retain only known,
                     # exposed values. Never expose the datalogger password.
                     retain = bool(register and getattr(getattr(register, "homeassistant", None), "publish", False))
@@ -1173,6 +1191,13 @@ class Client:
         # Better GroBro does not keep a backlog or replay failed packets.
         client = self.__connect_to_growatt_server(client_id)
         if client is not None:
+            # In builtin mode the TLS listener must never wait for cloud DNS/TLS.
+            # Do not enqueue packets during a reconnect. QoS 0 prevents Paho
+            # from replaying unacknowledged packets across reconnects.
+            if getattr(self, "_async_cloud", False):
+                if not client.is_connected():
+                    return
+                qos = 0
             result = client.publish(topic, payload=payload, qos=qos, retain=retain)
             rc = getattr(result, "rc", None)
             if rc is None:
@@ -1216,7 +1241,14 @@ class Client:
                 client.on_message = self.__on_message_forward_client
 
                 def on_cloud_connect(_client, _userdata, _flags, reason_code, _properties):
+                    if self._forward_stopped:
+                        return
                     if not getattr(reason_code, "is_failure", reason_code != 0):
+                        if self._async_cloud:
+                            result = _client.subscribe(f"+/{client_id}")
+                            if not publish_succeeded(result):
+                                cloud_status.disconnected(client_id)
+                                return
                         cloud_status.connected(client_id)
                     else:
                         cloud_status.disconnected(client_id)
@@ -1228,12 +1260,22 @@ class Client:
                 client.on_disconnect = on_cloud_disconnect
                 cloud_status.connecting(client_id)
                 try:
-                    client.connect(
-                        self._forward_mqtt_config.host,
-                        self._forward_mqtt_config.port,
-                        60,
-                    )
-                    client.subscribe(f"+/{client_id}")
+                    if self._async_cloud:
+                        client.reconnect_delay_set(min_delay=1, max_delay=60)
+                        client.max_queued_messages_set(1)
+                        client.on_connect_fail = lambda *_: cloud_status.disconnected(client_id) if not self._forward_stopped else None
+                        client.connect_async(
+                            self._forward_mqtt_config.host,
+                            self._forward_mqtt_config.port,
+                            60,
+                        )
+                    else:
+                        client.connect(
+                            self._forward_mqtt_config.host,
+                            self._forward_mqtt_config.port,
+                            60,
+                        )
+                        client.subscribe(f"+/{client_id}")
                     started = client.loop_start()
                     if isinstance(started, int) and started != mqtt.MQTT_ERR_SUCCESS:
                         raise RuntimeError(f"Cloud MQTT loop could not start: {started}")
