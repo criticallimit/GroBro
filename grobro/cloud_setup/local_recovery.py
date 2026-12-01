@@ -46,3 +46,26 @@ def evaluate_recovery_result(plan, *, dispatch_accepted, original_endpoint_obser
     return {"stage": "matching_recovery_evidence", "recovery_verified": False,
             "retry_allowed": False, "write_allowed": False,
             "reason": "independent_runtime_verification_required"}
+
+
+def execute_local_recovery(source, serial, *, confirmed=False, directory=None):
+    """Attempt a single local R17 rollback, only after fresh endpoint readback.
+
+    Local packet acceptance does not prove that the original broker is reached.
+    """
+    from grobro.cloud_setup.endpoint_journal import reserve_endpoint_attempt
+    from grobro.model.mqtt_config import publish_succeeded
+    if confirmed is not True:
+        raise ValueError("Explicit experimental recovery confirmation required")
+    plan = read_recovery_plan(serial, directory=directory)
+    result = verify_local_endpoint(source, plan)
+    if result.get("endpoint_matches_target") is not True:
+        raise ValueError("Current local endpoint not verified")
+    reserve_endpoint_attempt(serial, "recovery", directory=directory)
+    accepted = False
+    try:
+        accepted = publish_succeeded(source.send_config_message(serial, 17, plan["previous"]["host"]))
+    except (RuntimeError, ValueError, OSError):
+        pass
+    return {**evaluate_recovery_result(plan, dispatch_accepted=accepted),
+            "dispatch_accepted": accepted is True, "write_attempted": True}
