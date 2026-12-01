@@ -82,9 +82,11 @@ class GrowattPortal:
         if not isinstance(plants, list) or len(plants) > MAX_PLANTS:
             raise PortalError("Unexpected Growatt plant list")
         devices = {}
+        inverter_rows = []
         for plant in plants:
             if not isinstance(plant, dict) or "id" not in plant:
                 raise PortalError("Unexpected Growatt plant")
+            plant_loggers = set()
             for page in range(1, MAX_PAGES + 1):
                 result = self._request("/device/getDatalogList", {
                     "datalogSn": "", "plantId": plant["id"], "currPage": page,
@@ -97,6 +99,7 @@ class GrowattPortal:
                     serial = row.get("sn")
                     if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
                         continue
+                    plant_loggers.add(serial)
                     devices[serial] = {"serial": serial,
                                        "device_type": str(row.get("deviceTypeIndicate", "")),
                                        "firmware": str(row.get("firmwareVersion", ""))}
@@ -109,8 +112,66 @@ class GrowattPortal:
                     raise PortalError("Invalid Growatt pagination")
                 if current >= pages:
                     break
+            try:
+                inverter_rows.extend(self._list_plant_inverters(plant["id"], plant_loggers))
+            except PortalError:
+                # The optional secondary endpoint must not hide valid loggers.
+                for serial in plant_loggers:
+                    devices[serial]["inverter_lookup_failed"] = True
         self._owned = set(devices)
+        for row in inverter_rows:
+            logger = row["logger_serial"]
+            if logger and logger in devices:
+                devices[logger].setdefault("inverters", []).append(row)
+            elif row["serial"] not in devices:
+                devices[row["serial"]] = {
+                    "serial": row["serial"], "device_type": row["device_type"],
+                    "firmware": "", "record_kind": "inverter",
+                    "logger_serial": None,
+                }
         return list(devices.values())
+
+    def _list_plant_inverters(self, plant_id, plant_loggers):
+        """Read the plant inventory, only link explicitly identified loggers."""
+        rows = {}
+        for page in range(1, MAX_PAGES + 1):
+            result = self._request("/panel/getDevicesByPlantList", {
+                "plantId": plant_id, "currPage": page,
+            })
+            if not isinstance(result, dict) or result.get("result") != 1:
+                raise PortalError("Unexpected Growatt inverter list")
+            obj = result.get("obj")
+            if not isinstance(obj, dict) or not isinstance(obj.get("datas"), list):
+                raise PortalError("Unexpected Growatt inverter list")
+            for row in obj["datas"]:
+                if not isinstance(row, dict):
+                    continue
+                serial = row.get("sn")
+                if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
+                    continue
+                if row.get("plantId") is not None and str(row["plantId"]) != str(plant_id):
+                    continue
+                # Only accept a single unambiguous exact match to a logger in
+                # this plant. Do not infer a link merely from plant membership.
+                explicit = {row[key] for key in ("datalogSn", "dataLogSn", "dataloggerSn")
+                            if isinstance(row.get(key), str) and row[key]}
+                logger = next(iter(explicit)) if len(explicit) == 1 else None
+                if logger not in plant_loggers:
+                    logger = serial if not explicit and serial in plant_loggers else None
+                item = {"serial": serial, "logger_serial": logger,
+                        "device_type": str(row.get("deviceTypeName", ""))}
+                if serial in rows and rows[serial] != item:
+                    item["logger_serial"] = None
+                rows[serial] = item
+            try:
+                pages = int(obj.get("pages", 1))
+            except (TypeError, ValueError):
+                raise PortalError("Invalid inverter pagination") from None
+            if not 0 <= pages <= MAX_PAGES:
+                raise PortalError("Invalid inverter pagination")
+            if page >= pages:
+                break
+        return list(rows.values())
 
     def read_endpoint(self, serial):
         self._require_login()
