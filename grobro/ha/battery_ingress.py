@@ -499,7 +499,7 @@ _INDEX_HTML = r"""<!doctype html>
     <div class="card">
       <h2 id="broker-auto-title">Automatische Broker-Auswahl</h2>
       <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
-      <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button></div>
+      <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary">Internen Broker anmelden</button></div>
       <div id="broker-auto-result" class="status" hidden role="status"></div>
     </div>
     <div class="card">
@@ -1038,16 +1038,20 @@ document.getElementById("battery-save").addEventListener("click",async()=>{
 const autoBrokerLabels={
  "broker-auto-title":{de:"Automatische Broker-Auswahl",en:"Automatic broker selection",fr:"Sélection automatique du broker",es:"Selección automática del broker",nl:"Automatische brokerkeuze"},
  "broker-auto-help":{de:"Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.",en:"Check existing MQTT services. No settings are changed automatically.",fr:"Vérifier les services MQTT existants. Aucun réglage modifié automatiquement.",es:"Comprobar servicios MQTT existentes. No se modifican ajustes automáticamente.",nl:"Bestaande MQTT-diensten controleren. Geen automatische wijzigingen."},
+ "broker-auto-apply":{de:"Empfehlung übernehmen",en:"Apply recommendation",fr:"Appliquer la recommandation",es:"Aplicar recomendación",nl:"Advies toepassen"},
+ "broker-auto-register":{de:"Internen Broker anmelden",en:"Register internal broker",fr:"Enregistrer le broker interne",es:"Registrar broker interno",nl:"Interne broker registreren"},
  "broker-auto-check":{de:"Broker prüfen",en:"Check brokers",fr:"Vérifier les brokers",es:"Comprobar brokers",nl:"Brokers controleren"}
 };
 function translateAutoBroker(){for(const [id,labels] of Object.entries(autoBrokerLabels))document.getElementById(id).textContent=l(labels);}
 document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",translateAutoBroker);
 document.getElementById("broker-auto-check").addEventListener("click",async()=>{
  const button=document.getElementById("broker-auto-check");button.disabled=true;
+ document.getElementById("broker-auto-apply").disabled=true;
  try{
   const response=await fetch(apiUrl("api/broker-auto"),{cache:"no-store"});
   if(!response.ok)throw new Error("broker_check_failed");
   const decision=await response.json();
+  document.getElementById("broker-auto-apply").disabled=!["no_existing_mqtt","registered_service"].includes(decision.reason);
   const labels={
     external:{de:"Externer Broker empfohlen – bestehende Verbindung beibehalten bzw. prüfen.",en:"External broker recommended – keep or verify existing connection.",fr:"Broker externe recommandé – conserver ou vérifier la connexion.",es:"Broker externo recomendado – conservar o verificar conexión.",nl:"Externe broker aanbevolen – bestaande verbinding behouden of controleren."},
     builtin:{de:"Interner Broker empfohlen – keine bestehende MQTT-Integration erkannt.",en:"Internal broker recommended – no existing MQTT integration detected.",fr:"Broker interne recommandé – aucune intégration MQTT existante détectée.",es:"Broker interno recomendado – no se detectó integración MQTT.",nl:"Interne broker aanbevolen – geen bestaande MQTT-integratie gevonden."},
@@ -1057,6 +1061,20 @@ document.getElementById("broker-auto-check").addEventListener("click",async()=>{
  }catch(_error){showMessage("broker-auto-result",l({de:"Broker-Prüfung fehlgeschlagen.",en:"Broker check failed.",fr:"Échec de la vérification.",es:"Error de comprobación.",nl:"Brokercontrole mislukt."}),"error");}
  finally{button.disabled=false;}
 });
+async function brokerSetupAction(action){
+ const apply=action==="apply";
+ const question=apply?l({de:"Empfehlung nur für eine Neuinstallation übernehmen und Better GroBro neu starten?",en:"Apply recommendation for a new installation only and restart Better GroBro?",fr:"Appliquer la recommandation uniquement pour une nouvelle installation et redémarrer Better GroBro ?",es:"¿Aplicar recomendación solo para una instalación nueva y reiniciar Better GroBro?",nl:"Advies alleen voor een nieuwe installatie toepassen en Better GroBro herstarten?"}):l({de:"Den laufenden internen MQTT-Broker bei Home Assistant anmelden?",en:"Register the running internal MQTT broker with Home Assistant?",fr:"Enregistrer le broker MQTT interne actif auprès de Home Assistant ?",es:"¿Registrar el broker MQTT interno activo en Home Assistant?",nl:"De actieve interne MQTT-broker bij Home Assistant registreren?"});
+ if(!window.confirm(question))return;
+ const button=document.getElementById(apply?"broker-auto-apply":"broker-auto-register");button.disabled=true;
+ try{
+  const response=await fetch(apiUrl("api/broker-auto/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
+  const result=await response.json();if(!response.ok)throw new Error("blocked");
+  showMessage("broker-auto-result",apply?l({de:"Einstellungen gespeichert. Better GroBro startet neu.",en:"Settings saved. Better GroBro is restarting.",fr:"Réglages enregistrés. Better GroBro redémarre.",es:"Ajustes guardados. Better GroBro se reinicia.",nl:"Instellingen opgeslagen. Better GroBro herstart."}):result.discovery_announced?l({de:"MQTT-Integration in Home Assistant bestätigen.",en:"Confirm the MQTT integration in Home Assistant.",fr:"Confirmer l’intégration MQTT dans Home Assistant.",es:"Confirmar la integración MQTT en Home Assistant.",nl:"Bevestig de MQTT-integratie in Home Assistant."}):l({de:"Dienst registriert. Vorhandene MQTT-Integration wurde nicht geändert.",en:"Service registered. Existing MQTT integration unchanged.",fr:"Service enregistré. Intégration MQTT existante inchangée.",es:"Servicio registrado. Integración MQTT existente sin cambios.",nl:"Dienst geregistreerd. Bestaande MQTT-integratie ongewijzigd."}));
+ }catch(_error){showMessage("broker-auto-result",l({de:"Vorgang nicht bestätigt. Bestehende Broker-Konfiguration prüfen.",en:"Operation not confirmed. Check existing broker configuration.",fr:"Opération non confirmée. Vérifier la configuration du broker.",es:"Operación no confirmada. Revisar configuración del broker.",nl:"Bewerking niet bevestigd. Controleer brokerconfiguratie."}),"error");}
+ finally{if(!apply)button.disabled=false;}
+}
+document.getElementById("broker-auto-apply").addEventListener("click",()=>brokerSetupAction("apply"));
+document.getElementById("broker-auto-register").addEventListener("click",()=>brokerSetupAction("register"));
 function updateBrokerFields(){
   const groups=[
     ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
@@ -1739,6 +1757,32 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/")
         payload = self._read_json_body()
         if payload is None:
+            return
+
+        if path.endswith(("/api/broker-auto/apply", "/api/broker-auto/register")):
+            if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
+                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
+                return
+            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
+                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
+                return
+            try:
+                if path.endswith("/apply"):
+                    from grobro.broker.auto import apply_new_install_recommendation
+                    self._send_json(apply_new_install_recommendation(confirmed=True))
+                    schedule_restart()
+                else:
+                    from grobro.broker.ha_broker import internal_credentials
+                    from grobro.broker.status import snapshot
+                    from grobro.broker.supervisor_service import register_internal_service
+                    status = snapshot()
+                    ready = status["target_mode"] == "builtin" and status["target_connected"]
+                    result = register_internal_service(confirmed=True, broker_ready=ready, credentials=internal_credentials())
+                    self._send_json(result)
+            except (SupervisorConfigError, ValueError, OSError, TypeError):
+                self._send_json({"error": "Broker setup not confirmed"}, HTTPStatus.CONFLICT)
+            finally:
+                _CLOUD_SETUP_LOCK.release()
             return
 
         if path.endswith("/api/cloud-setup/discover"):
