@@ -179,3 +179,34 @@ def test_migration_blockers(migration_inputs, index, changes, reason):
     assert plan["reason"] == reason
     assert not plan["allowed"]
     assert plan["operations"] == []
+
+
+def test_portal_expired_session_no_network():
+    portal = GrowattPortal()
+    portal._deadline = 0
+    portal._opener = Mock()
+    with pytest.raises(PortalError, match="time limit"):
+        portal._request("/login", {})
+    portal._opener.open.assert_not_called()
+
+
+def test_portal_response_size_limit():
+    from unittest.mock import MagicMock
+
+    portal = GrowattPortal()
+    response = MagicMock()
+    response.__enter__.return_value = response
+    response.read1.side_effect = [b"1234", b"5"]
+    portal._opener = Mock()
+    portal._opener.open.return_value = response
+    with patch("grobro.cloud_setup.portal.MAX_RESPONSE", 4):
+        with pytest.raises(PortalError, match="too large"):
+            portal._request("/login", {})
+
+
+def test_portal_timeout_sanitized():
+    portal = GrowattPortal()
+    portal._opener = Mock()
+    portal._opener.open.side_effect = TimeoutError("sensitive details")
+    with pytest.raises(PortalError, match="^Growatt portal request failed$"):
+        portal._request("/login", {})
