@@ -844,6 +844,10 @@ class Client:
                         except Exception as exc:
                             LOG.warning("Could not update device metadata for %s register %s (%s)", cfg["device_id"], register_no, type(exc).__name__)
 
+                    if register_no in (17, 18):
+                        from grobro.cloud_setup.local_endpoint_probe import note_config_reply
+                        note_config_reply(cfg["device_id"], register_no, value)
+
                     # Preserve live readback topics, but retain only known,
                     # exposed values. Never expose the datalogger password.
                     retain = bool(register and getattr(getattr(register, "homeassistant", None), "publish", False))
