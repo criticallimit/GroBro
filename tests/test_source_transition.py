@@ -7,7 +7,8 @@ from grobro.broker import source_transition as transition
 @pytest.fixture
 def env(monkeypatch):
     options = {"DEVICE_BROKER": "external", "HA_BROKER": "external",
-               "SOURCE_MQTT_HOST": "old", "SOURCE_MQTT_PORT": 7006}
+               "SOURCE_MQTT_HOST": "old", "SOURCE_MQTT_PORT": 7006,
+               "DEVICE_BROKER_ALLOW": "0PVP123456"}
     network = {"7006/tcp": 17006}
     status = {"source_mode": "external", "source_connected": True,
               "target_mode": "external", "target_connected": True}
@@ -29,7 +30,7 @@ def test_source_activation_only_changes_source(env):
     assert result["cleanup_allowed"] is False
 
 
-@pytest.mark.parametrize("failure", ["confirmation", "mapping", "target", "certificate", "mode"])
+@pytest.mark.parametrize("failure", ["confirmation", "mapping", "target", "certificate", "mode", "allowlist"])
 def test_source_activation_fails_closed(env, failure):
     options, network, status, save = env
     confirmed = True
@@ -41,6 +42,8 @@ def test_source_activation_fails_closed(env, failure):
         status["target_connected"] = False
     elif failure == "certificate":
         options["DEVICE_BROKER_CERT"] = "cert.pem"
+    elif failure == "allowlist":
+        options["DEVICE_BROKER_ALLOW"] = ""
     elif failure == "mode":
         status["source_mode"] = "builtin"
     with pytest.raises(ValueError):
