@@ -1,0 +1,129 @@
+"""Persistent migration preparation and route verification, never destructive.
+
+A saved journal is a progress record, not authorization for deletion.
+Credentials are not written to the journal. Runtime checks are repeated.
+"""
+import json
+import os
+from pathlib import Path
+import tempfile
+import threading
+import time
+import uuid
+
+from grobro.broker.ha_route_probe import compare_ha_publish_routes
+from grobro.broker.retain_backup import endpoint_identity, save_backup, validate_backup
+from grobro.broker.retain_snapshot import collect_retained, exact_topics
+
+_LOCK = threading.RLock()
+_MAX_JOURNAL = 512 * 1024
+_MAX_BACKUP = 16 * 1024 * 1024
+
+
+def _root(directory):
+    root = Path(directory) if directory is not None else Path.cwd() / "broker_migration"
+    root.mkdir(mode=0o700, parents=True, exist_ok=True)
+    if root.is_symlink() or not root.is_dir():
+        raise ValueError("Invalid migration directory")
+    root.chmod(0o700)
+    return root
+
+
+def _read(path, limit):
+    if path.is_symlink() or not path.is_file():
+        raise ValueError("Invalid migration file")
+    with path.open("rb") as stream:
+        raw = stream.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError("Migration file too large")
+    result = json.loads(raw)
+    if not isinstance(result, dict):
+        raise ValueError("Invalid migration record")
+    return result
+
+
+def _write(root, journal):
+    fd, temporary = tempfile.mkstemp(prefix=".migration-", dir=root)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as file:
+            json.dump(journal, file, separators=(",", ":"))
+            file.flush()
+            os.fsync(file.fileno())
+        os.replace(temporary, root / "pending.json")
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+
+def prepare_migration(old_config, new_config, *, base_topic, known_serials,
+                      published_topics=(), confirmed=False, directory=None):
+    """Prepare a backup of observed owned topics before changing settings."""
+    if confirmed is not True:
+        raise ValueError("Migration preparation requires confirmation")
+    old, new = endpoint_identity(old_config), endpoint_identity(new_config)
+    if (old["host"], old["port"]) == (new["host"], new["port"]):
+        raise ValueError("HA target unchanged; keep existing discovery topics")
+    with _LOCK:
+        root = _root(directory)
+        if (root / "pending.json").exists():
+            raise ValueError("Migration already pending")
+        serials = sorted(set(known_serials))
+        manifest = sorted(set(published_topics))
+        topics = exact_topics(base_topic, serials, manifest)
+        snapshot = collect_retained(old_config, topics)
+        if snapshot.get("subscription_confirmed") is not True:
+            raise RuntimeError("Retained snapshot not confirmed")
+        backup = save_backup(old_config, snapshot["retained"], base_topic=base_topic,
+                             known_serials=serials, published_topics=manifest, directory=root)
+        if backup is None:
+            raise ValueError("No verified retained entries found; no cleanup prepared")
+        retained = validate_backup(_read(backup, _MAX_BACKUP), old_config,
+                                   base_topic=base_topic, known_serials=serials,
+                                   published_topics=manifest)
+        journal = {"schema": 1, "id": uuid.uuid4().hex, "stage": "prepared",
+                   "old": old, "new": new, "base_topic": base_topic,
+                   "serials": serials, "manifest": manifest, "backup": backup.name,
+                   "observed_count": len(retained), "created": int(time.time())}
+        _write(root, journal)
+        return migration_status(directory=root)
+
+
+def migration_status(*, directory=None):
+    """Return sanitized progress without addresses, payloads or credentials."""
+    with _LOCK:
+        root = _root(directory)
+        path = root / "pending.json"
+        if not path.exists():
+            return {"stage": "idle", "cleanup_allowed": False}
+        journal = _read(path, _MAX_JOURNAL)
+        if journal.get("schema") != 1 or journal.get("stage") not in {"prepared", "route_observed"}:
+            raise ValueError("Unknown migration journal")
+        return {"stage": journal["stage"], "observed_count": journal["observed_count"],
+                "route_observed": journal.get("route_observed") is True,
+                "cleanup_allowed": False}
+
+
+def verify_migration_route(old_config, new_config, *, directory=None):
+    """Repeat live checks using the exact endpoints recorded before migration."""
+    with _LOCK:
+        root = _root(directory)
+        journal = _read(root / "pending.json", _MAX_JOURNAL)
+        if journal.get("schema") != 1 or journal.get("stage") not in {"prepared", "route_observed"}:
+            raise ValueError("Unknown migration journal")
+        if journal["old"] != endpoint_identity(old_config) or journal["new"] != endpoint_identity(new_config):
+            raise ValueError("Migration endpoints changed")
+        name = journal["backup"]
+        if not isinstance(name, str) or Path(name).name != name or not name.startswith("retained-") or not name.endswith(".json"):
+            raise ValueError("Invalid backup reference")
+        validate_backup(_read(root / name, _MAX_BACKUP), old_config,
+                        base_topic=journal["base_topic"], known_serials=journal["serials"],
+                        published_topics=journal["manifest"])
+        journal["stage"] = "prepared"
+        journal["route_observed"] = False
+        _write(root, journal)
+        result = compare_ha_publish_routes(old_config, new_config)
+        if result.get("route_verified") is True:
+            journal["stage"] = "route_observed"
+            journal["route_observed"] = True
+            _write(root, journal)
+        return {**migration_status(directory=root), "reason": result.get("reason")}
