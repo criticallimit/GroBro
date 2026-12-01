@@ -115,8 +115,13 @@ jobs:
 
       - name: Test real MQTT broker inside the add-on image
         run: |
-          docker run --rm --entrypoint /bin/sh better-grobro-ci:broker -ec '
-            /venv/bin/python -m pip install -r /app/requirements-dev.txt
+          docker run --rm --entrypoint /bin/sh \
+            -v "$GITHUB_WORKSPACE:/ci-source:ro" better-grobro-ci:broker -ec '
+            cp -R /ci-source/tests /tmp/ci-tests
+            cp /ci-source/requirements-dev.txt /ci-source/requirements.txt /tmp/
+            /venv/bin/python -m pip install -r /tmp/requirements-dev.txt
+            command -v mosquitto
+            command -v mosquitto_passwd
             cd /app
-            /venv/bin/python -m pytest tests/test_builtin_ha_broker.py -v -rs
+            PYTHONPATH=/app /venv/bin/python -m pytest /tmp/ci-tests/test_builtin_ha_broker.py -v -rs
           '
