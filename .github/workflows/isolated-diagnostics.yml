@@ -1,0 +1,30 @@
+name: Isolated diagnostic validation
+on:
+  pull_request:
+    branches:
+      - feature/cloud-device-setup
+  push:
+    branches:
+      - validation/broker-diagnostics
+permissions:
+  contents: read
+jobs:
+  isolated-diagnostics:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: pip install -r requirements.txt pytest
+      - run: python -m pytest -q tests/test_diagnostic_ingress.py tests/test_cloud_setup.py
+      - name: Build diagnostic container
+        run: docker build -t grobro-diagnostics .
+      - name: Verify isolated startup and HTTP routes
+        run: |
+          set -eu
+          docker run -d --name grobro-diagnostics grobro-diagnostics
+          trap 'docker logs grobro-diagnostics; docker rm -f grobro-diagnostics' EXIT
+          docker exec grobro-diagnostics python -c 'import urllib.request,time; exec("for i in range(30):\n try:\n  r=urllib.request.urlopen(\"http://127.0.0.1:8099/\",timeout=2); assert b\"Better GroBro\" in r.read(); break\n except OSError:\n  time.sleep(1)\nelse:\n raise RuntimeError(\"Ingress unavailable\")")'
+          docker exec grobro-diagnostics python -c 'import urllib.request,urllib.error; req=urllib.request.Request("http://127.0.0.1:8099/api/config",data=b"{}",method="POST"); exec("try:\n urllib.request.urlopen(req,timeout=3)\nexcept urllib.error.HTTPError as e:\n assert e.code == 404\nelse:\n raise RuntimeError(\"Production route exposed\")")'
+          docker exec grobro-diagnostics python -c 'from pathlib import Path; p=Path("/proc/1/cmdline").read_bytes(); assert b"grobro.cloud_setup.diagnostic_ingress" in p; assert b"grobro.ha_bridge" not in p'
