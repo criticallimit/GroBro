@@ -11,6 +11,8 @@ import threading
 import time
 import uuid
 
+from grobro.broker.entity_continuity import capture_entities, compare_entities
+from grobro.ha.registry_reader import read_entity_registry, read_entity_states
 from grobro.broker.ha_route_probe import compare_ha_publish_routes
 from grobro.broker.retain_backup import endpoint_identity, save_backup, validate_backup
 from grobro.broker.retain_snapshot import collect_retained, exact_topics
@@ -80,7 +82,15 @@ def prepare_migration(old_config, new_config, *, base_topic, known_serials,
         retained = validate_backup(_read(backup, _MAX_BACKUP), old_config,
                                    base_topic=base_topic, known_serials=serials,
                                    published_topics=manifest)
-        journal = {"schema": 1, "id": uuid.uuid4().hex, "stage": "prepared",
+        expected = set()
+        for serial in serials:
+            topic = f"{base_topic.rstrip('/')}/device/{serial}/config"
+            if topic in retained:
+                expected.update(json.loads(retained[topic])["cmps"])
+        if not expected:
+            raise ValueError("No verified discovery entities available")
+        before = capture_entities(read_entity_registry(), expected)
+        journal = {"schema": 1, "entities_before": before, "id": uuid.uuid4().hex, "stage": "prepared",
                    "old": old, "new": new, "base_topic": base_topic,
                    "serials": serials, "manifest": manifest, "backup": backup.name,
                    "observed_count": len(retained), "created": int(time.time())}
@@ -100,6 +110,8 @@ def migration_status(*, directory=None):
             raise ValueError("Unknown migration journal")
         return {"stage": journal["stage"], "observed_count": journal["observed_count"],
                 "route_observed": journal.get("route_observed") is True,
+                "entity_count": len(journal.get("entities_before", {})),
+                "entity_check": journal.get("entity_check"),
                 "cleanup_allowed": False}
 
 
@@ -120,10 +132,15 @@ def verify_migration_route(old_config, new_config, *, directory=None):
                         published_topics=journal["manifest"])
         journal["stage"] = "prepared"
         journal["route_observed"] = False
+        journal.pop("entity_check", None)
         _write(root, journal)
         result = compare_ha_publish_routes(old_config, new_config)
         if result.get("route_verified") is True:
             journal["stage"] = "route_observed"
             journal["route_observed"] = True
             _write(root, journal)
+            before = journal.get("entities_before")
+            if before:
+                journal["entity_check"] = compare_entities(before, read_entity_registry(), read_entity_states())
+                _write(root, journal)
         return {**migration_status(directory=root), "reason": result.get("reason")}
