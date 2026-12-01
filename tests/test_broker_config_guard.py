@@ -32,6 +32,6 @@ def test_generic_save_preserves_ordinary_settings():
 def test_dedicated_migration_can_still_save_mode():
     options = {"DEVICE_BROKER": "external", "HA_BROKER": "external"}
     with patch("grobro.ha.supervisor_config._addon_info", return_value={"options": options}), patch("grobro.ha.supervisor_config._supervisor_request") as request:
-        result = save_addon_options({"DEVICE_BROKER": "builtin"})
+        result = save_addon_options({"DEVICE_BROKER": "builtin", "DEVICE_BROKER_ALLOW": "0PVP123456"})
         assert result["DEVICE_BROKER"] == "builtin"
         request.assert_called_once()
