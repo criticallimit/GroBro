@@ -31,7 +31,7 @@ def build_discovery_payload(
             {"topic": bridge_topic},
         ],
         "availability_mode": "all",
-        "o": {"name": "Better GroBro", "url": "https://github.com/criticallimit/GroBro"},
+        "o": {"name": "grobro", "url": "https://github.com/robertzaage/GroBro"},
         "cmps": {},
     }
 

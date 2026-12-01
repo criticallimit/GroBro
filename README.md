@@ -18,7 +18,7 @@ Better GroBro builds on [Robert Zaage's GroBro](https://github.com/robertzaage/G
 
 ## Current version
 
-Better GroBro 3.4.1 — small bugfixes
+Better GroBro 3.4.2 — small bugfixes
 
 ### What Better GroBro offers
 
@@ -77,8 +77,6 @@ Add this repository to the Home Assistant Add-on Store:
 Then install or update **Better GroBro**.
 
 Existing Better GroBro settings are retained when updating the installed add-on.
-
-For optional built-in MQTT brokers, see the [staged migration and rollback guide](docs/builtin-broker-migration.md). External MQTT remains the default. Cloud endpoint migration and recovery are experimental, explicitly confirmed single-device operations; automatic deletion on external MQTT brokers is not enabled.
 
 ---
 

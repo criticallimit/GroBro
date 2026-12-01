@@ -597,7 +597,6 @@ class Client:
     def publish_holding_register_input(self, ha_input: HomeAssistantHoldingRegisterInput):
         """Publish changed holding-register states and refresh availability."""
         from grobro.ha.performance import _should_publish_holding_state
-        from grobro.broker.read_observation import note_response
 
         try:
             LOG.debug("HA: publish: %s", ha_input)
@@ -605,7 +604,6 @@ class Client:
             self.__refresh_device_activity(device_id)
 
             for value in ha_input.payload:
-                note_response(device_id, value.name)
                 if not _should_publish_holding_state(
                     self,
                     device_id,
@@ -953,16 +951,13 @@ class Client:
 
                 pos = reg.growatt.position
 
-                from grobro.broker.read_observation import note_request, note_dispatch
-                observation = note_request(device_id, cmd_name, msg.payload, msg.retain)
-                result = self.on_command(
+                self.on_command(
                     make_modbus_command(
                         device_id,
                         GrowattModbusFunction.READ_SINGLE_REGISTER,
                         pos.register_no,
                     )
                 )
-                note_dispatch(observation, publish_succeeded(result))
 
                 return
                 

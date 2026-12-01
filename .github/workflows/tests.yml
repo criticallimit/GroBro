@@ -101,27 +101,4 @@ jobs:
           E2E_MQTT_HOST: 127.0.0.1
           E2E_MQTT_PORT: "1883"
           E2E_MQTT_TARGET_PORT: "1884"
-        # The managed broker tests run separately against the real Alpine image.
-        # Ubuntu's system Mosquitto has a different AppArmor profile.
-        run: python -m pytest tests/ --ignore=tests/test_builtin_ha_broker.py -v --cov=grobro --cov-report=term-missing --cov-report=xml
-
-  builtin-ha-broker:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v6
-
-      - name: Build Better GroBro add-on image
-        run: docker build -t better-grobro-ci:broker .
-
-      - name: Test real MQTT broker inside the add-on image
-        run: |
-          docker run --rm --entrypoint /bin/sh \
-            -v "$GITHUB_WORKSPACE:/ci-source:ro" better-grobro-ci:broker -ec '
-            cp -R /ci-source/tests /tmp/ci-tests
-            cp /ci-source/requirements-dev.txt /ci-source/requirements.txt /tmp/
-            /venv/bin/python -m pip install -r /tmp/requirements-dev.txt
-            command -v mosquitto
-            command -v mosquitto_passwd
-            cd /app
-            PYTHONPATH=/app /venv/bin/python -m pytest /tmp/ci-tests/test_builtin_ha_broker.py -v -rs
-          '
+        run: python -m pytest tests/ -v --cov=grobro --cov-report=term-missing --cov-report=xml

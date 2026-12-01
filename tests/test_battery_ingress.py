@@ -139,8 +139,7 @@ def test_ingress_config_api_reads_and_saves_supervisor_options(tmp_path, monkeyp
         },
     )
 
-    def fake_save(options, *, allow_mode_transition=True):
-        assert allow_mode_transition is False
+    def fake_save(options):
         saved.update(options)
         return options
 
@@ -322,9 +321,7 @@ def test_config_save_always_restarts_addon():
         with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=3) as response:
             html = response.read().decode()
 
-        assert 'const changes=collectConfigChanges();' in html
-        assert 'body:JSON.stringify({options:changes})' in html
-        assert 'api/broker-migration/switch' in html
+        assert 'body:JSON.stringify({options:collectConfigChanges()})' in html
         assert 'saveConfig(false)' not in html
         assert 'saveConfig(true)' not in html
         assert 'schedule_restart()' not in html

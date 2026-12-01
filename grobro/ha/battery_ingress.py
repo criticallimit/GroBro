@@ -33,7 +33,6 @@ from grobro.ha.supervisor_config import (
 )
 
 LOG = logging.getLogger(__name__)
-_CLOUD_SETUP_LOCK = threading.Lock()
 INGRESS_PORT = int(os.getenv("INGRESS_PORT", "8099"))
 _ALLOWED_CLIENTS = {"172.30.32.2", "127.0.0.1", "::1"}
 
@@ -497,24 +496,8 @@ _INDEX_HTML = r"""<!doctype html>
 
   <section id="tab-mqtt" class="tab">
     <div class="card">
-      <h2 id="broker-auto-title">Automatische Broker-Auswahl</h2>
-      <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
-      <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" hidden disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary" hidden disabled>Internen Broker anmelden</button></div>
-      <div id="broker-auto-result" class="status" hidden role="status"></div>
-      <details id="broker-advanced"><summary id="broker-advanced-label">Erweiterter HA-Broker-Wechsel</summary><div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button><button id="migration-prepare" type="button" class="secondary">Migration vorbereiten</button><button id="migration-verify" type="button" class="secondary">Migration überprüfen</button><button id="migration-activate" type="button" class="secondary">Internen Broker aktivieren</button><button id="migration-rollback" type="button" class="secondary">Zum externen Broker zurück</button><button id="migration-preview" type="button" class="secondary">Bereinigung prüfen</button></div>
-      <div id="migration-status-result" class="status" hidden role="status"></div></details>
-    </div>
-    <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
-      <div class="actions" hidden><button id="source-activate" type="button" class="secondary" hidden>Internen Growatt-Broker aktivieren</button><button id="source-rollback" type="button" class="secondary" hidden>Externen Growatt-Broker wiederherstellen</button></div>
-      <div id="source-transition-result" class="status" hidden role="status"></div>
-      <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
-        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
-        <p id="device-broker-help" class="field full help" hidden></p>
-        <div class="field"><label for="cfg-DEVICE_BROKER_ALLOW">Erlaubte Seriennummern</label><input id="cfg-DEVICE_BROKER_ALLOW" type="text"></div>
-        <div class="field"><label for="cfg-DEVICE_BROKER_CERT">TLS-Zertifikat</label><input id="cfg-DEVICE_BROKER_CERT" type="text"></div>
-        <div class="field"><label for="cfg-DEVICE_BROKER_KEY">TLS-Schlüssel</label><input id="cfg-DEVICE_BROKER_KEY" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_HOST">Host</label><input id="cfg-SOURCE_MQTT_HOST" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_PORT">Port</label><input id="cfg-SOURCE_MQTT_PORT" type="number" min="1" max="65535"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_USER">Benutzername</label><input id="cfg-SOURCE_MQTT_USER" type="text"></div>
@@ -524,12 +507,7 @@ _INDEX_HTML = r"""<!doctype html>
     </div>
     <div class="card">
       <h2>Home Assistant / Ziel-MQTT</h2>
-      <div class="cloud-leds" role="status"><span><i id="target-broker-led" class="cloud-led"></i><b id="target-broker-status">–</b></span></div>
       <div class="grid">
-        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
-        <p id="ha-broker-help" class="field full help" hidden></p>
-        <div class="field"><label for="cfg-HA_BROKER_USER">Interner Benutzername</label><input id="cfg-HA_BROKER_USER" type="text"></div>
-        <div class="field"><label for="cfg-HA_BROKER_PASS">Internes Passwort</label><input id="cfg-HA_BROKER_PASS" type="password"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_HOST">Host</label><input id="cfg-TARGET_MQTT_HOST" type="text"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_PORT">Port</label><input id="cfg-TARGET_MQTT_PORT" type="number" min="1" max="65535"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_USER">Benutzername</label><input id="cfg-TARGET_MQTT_USER" type="text"></div>
@@ -553,22 +531,6 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label>Konfigurationsfilter</label><div class="check"><input id="cfg-GROWATT_CLOUD_CONFIG_FILTER" type="checkbox">Ferninitiierte Konfigurationsnachrichten blockieren</div></div>
       </div>
       <div class="actions config-actions"></div>
-    </div>
-    <div class="card">
-      <h2 id="setup-title">Geräte automatisch suchen</h2>
-      <p class="muted" id="setup-help">Nur lesende Suche im eigenen Growatt-Konto. Keine Geräteeinstellungen werden geändert.</p>
-      <div class="grid">
-        <div class="field"><label for="setup-user" id="setup-user-label">Benutzername</label><input id="setup-user" type="text" autocomplete="off" maxlength="256"></div>
-        <div class="field"><label for="setup-pass" id="setup-pass-label">Passwort</label><input id="setup-pass" type="password" autocomplete="off" maxlength="1024"></div>
-      </div>
-      <div class="field"><label class="check"><input id="setup-read-endpoints" type="checkbox"><span id="setup-read-label">MQTT-Einstellungen prüfen (kann länger dauern)</span></label></div>
-      <div class="actions"><button id="setup-discover" type="button">Geräte suchen</button><button id="setup-report" type="button" class="secondary" disabled>Diagnosebericht herunterladen</button></div>
-      <div id="setup-message" class="status" hidden role="status"></div>
-      <div id="setup-result" class="serials" aria-live="polite"></div>
-      <div class="field"><label id="setup-serial-label" for="setup-serial">Seriennummer für Endpunktdiagnose</label><input id="setup-serial" type="text" maxlength="40" autocomplete="off"></div>
-      <div class="actions"><button id="setup-save-endpoint" type="button" class="secondary">Ursprünglichen Endpunkt sichern</button><button id="setup-local-check" type="button" class="secondary">Lokalen Endpunkt prüfen</button></div>
-      <div class="actions"><button id="setup-migrate" type="button" class="secondary">Gerät umstellen (experimentell)</button><button id="setup-recover" type="button" class="secondary">Originaladresse wiederherstellen (experimentell)</button></div>
-      <div id="setup-endpoint-message" class="status" hidden role="status"></div>
     </div>
   </section>
 
@@ -616,7 +578,7 @@ _INDEX_HTML = r"""<!doctype html>
 
 <script>
 const AUTO="__auto__", EMPTY="__empty__";
-let batteryState=null, configState=null, configBaseline=null, currentLang="de", brokerTimer=null, brokerRequestActive=false, logTimer=null, logFollowTail=true, logLastText=null;
+let batteryState=null, configState=null, configBaseline=null, currentLang="de", logTimer=null, logFollowTail=true, logLastText=null;
 const TEXTS={
   en:{
     "Konfiguration und Batterie-Zuordnung":"Configuration and battery assignment","Zurück zum Add-on":"Back to add-on",
@@ -632,7 +594,6 @@ const TEXTS={
     "Availability-Sensor":"Availability sensor","Zusätzlichen Online-Sensor erzeugen":"Create an additional online sensor",
     
     "HA Basis-Topic":"HA base topic","MQTT Client-Suffix":"MQTT client suffix","Zeitzone":"Timezone",
-    "Broker-Modus":"Broker mode","Extern":"External","Intern":"Internal","Erlaubte Seriennummern":"Allowed serial numbers","TLS-Zertifikat":"TLS certificate","TLS-Schlüssel":"TLS key","Interner Benutzername":"Internal username","Internes Passwort":"Internal password",
     "Growatt / Quell-MQTT":"Growatt / source MQTT","Host":"Host","Port":"Port","Benutzername":"Username","Passwort":"Password",
     "TLS aktivieren":"Enable TLS","Home Assistant / Ziel-MQTT":"Home Assistant / target MQTT","Cloud-Weiterleitung":"Cloud forwarding",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Forward messages to/from Growatt Cloud","Konfigurationsfilter":"Configuration filter",
@@ -657,7 +618,6 @@ const TEXTS={
     "Availability-Sensor":"Capteur de disponibilité","Zusätzlichen Online-Sensor erzeugen":"Créer un capteur en ligne supplémentaire",
     
     "HA Basis-Topic":"Topic de base HA","MQTT Client-Suffix":"Suffixe client MQTT","Zeitzone":"Fuseau horaire",
-    "Broker-Modus":"Mode du broker","Extern":"Externe","Intern":"Interne","Erlaubte Seriennummern":"Numéros de série autorisés","TLS-Zertifikat":"Certificat TLS","TLS-Schlüssel":"Clé TLS","Interner Benutzername":"Utilisateur interne","Internes Passwort":"Mot de passe interne",
     "Growatt / Quell-MQTT":"Growatt / MQTT source","Host":"Hôte","Port":"Port","Benutzername":"Nom d'utilisateur","Passwort":"Mot de passe",
     "TLS aktivieren":"Activer TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT cible","Cloud-Weiterleitung":"Transfert cloud",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Transférer les messages vers/depuis Growatt Cloud","Konfigurationsfilter":"Filtre de configuration",
@@ -681,7 +641,6 @@ const TEXTS={
     "Geräte-Timeout (Sekunden)":"Tiempo de espera del dispositivo (segundos)","Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.":"Tras este tiempo sin telemetría, las entidades pasan a no disponibles pero permanecen en Home Assistant.",
     "Availability-Sensor":"Sensor de disponibilidad","Zusätzlichen Online-Sensor erzeugen":"Crear un sensor en línea adicional",
     "HA Basis-Topic":"Topic base de HA","MQTT Client-Suffix":"Sufijo de cliente MQTT","Zeitzone":"Zona horaria",
-    "Broker-Modus":"Modo del broker","Extern":"Externo","Intern":"Interno","Erlaubte Seriennummern":"Números de serie permitidos","TLS-Zertifikat":"Certificado TLS","TLS-Schlüssel":"Clave TLS","Interner Benutzername":"Usuario interno","Internes Passwort":"Contraseña interna",
     "Growatt / Quell-MQTT":"Growatt / MQTT origen","Host":"Host","Port":"Puerto","Benutzername":"Usuario","Passwort":"Contraseña",
     "TLS aktivieren":"Activar TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT destino","Cloud-Weiterleitung":"Reenvío a la nube",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Reenviar mensajes hacia/desde Growatt Cloud","Konfigurationsfilter":"Filtro de configuración",
@@ -705,7 +664,6 @@ const TEXTS={
     "Geräte-Timeout (Sekunden)":"Apparaattime-out (seconden)","Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.":"Na deze tijd zonder telemetrie worden de entiteiten niet beschikbaar, maar blijven ze in Home Assistant behouden.",
     "Availability-Sensor":"Beschikbaarheidssensor","Zusätzlichen Online-Sensor erzeugen":"Extra online-sensor maken",
     "HA Basis-Topic":"HA-basistopic","MQTT Client-Suffix":"MQTT-clientsuffix","Zeitzone":"Tijdzone",
-    "Broker-Modus":"Brokermodus","Extern":"Extern","Intern":"Intern","Erlaubte Seriennummern":"Toegestane serienummers","TLS-Zertifikat":"TLS-certificaat","TLS-Schlüssel":"TLS-sleutel","Interner Benutzername":"Interne gebruikersnaam","Internes Passwort":"Intern wachtwoord",
     "Growatt / Quell-MQTT":"Growatt / bron-MQTT","Host":"Host","Port":"Poort","Benutzername":"Gebruikersnaam","Passwort":"Wachtwoord",
     "TLS aktivieren":"TLS inschakelen","Home Assistant / Ziel-MQTT":"Home Assistant / doel-MQTT","Cloud-Weiterleitung":"Cloud-doorsturen",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Berichten naar/van Growatt Cloud doorsturen","Konfigurationsfilter":"Configuratiefilter",
@@ -761,7 +719,6 @@ function selectedHomeAssistantLanguage() {
   }
 }
 const CONFIG_KEYS=[
-"DEVICE_BROKER","DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY","HA_BROKER","HA_BROKER_USER","HA_BROKER_PASS",
 "SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_TLS","SOURCE_MQTT_USER","SOURCE_MQTT_PASS",
 "TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_TLS","TARGET_MQTT_USER","TARGET_MQTT_PASS",
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
@@ -787,11 +744,6 @@ function activateTab(name){
     logTimer=setInterval(()=>loadLogs().catch(()=>{}),5000);
   }
   if(name==="cloud")loadCloudStatus().catch(()=>{});
-  if(brokerTimer){clearInterval(brokerTimer);brokerTimer=null;}
-  if(name==="mqtt"){
-    loadBrokerStatus();
-    brokerTimer=setInterval(loadBrokerStatus,5000);
-  }
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -1043,172 +995,8 @@ document.getElementById("battery-save").addEventListener("click",async()=>{
   showMessage("battery-message",l({de:"Batterie-Zuordnung gespeichert. Rückkehr zum Add-on…",fr:"Affectation enregistrée. Retour à l'add-on…",es:"Asignación guardada. Volviendo al complemento…",nl:"Batterijtoewijzing opgeslagen. Terug naar de add-on…",en:"Battery assignment saved. Returning to add-on…"}));setTimeout(goBackToAddon, 900);
 });
 
-const autoBrokerLabels={
- "broker-advanced-label":{de:"Erweiterter HA-Broker-Wechsel",en:"Advanced HA broker migration",fr:"Migration avancée du broker HA",es:"Migración avanzada del broker HA",nl:"Geavanceerde HA-brokermigratie"},
- "broker-auto-title":{de:"Automatische Broker-Auswahl",en:"Automatic broker selection",fr:"Sélection automatique du broker",es:"Selección automática del broker",nl:"Automatische brokerkeuze"},
- "broker-auto-help":{de:"Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.",en:"Check existing MQTT services. No settings are changed automatically.",fr:"Vérifier les services MQTT existants. Aucun réglage modifié automatiquement.",es:"Comprobar servicios MQTT existentes. No se modifican ajustes automáticamente.",nl:"Bestaande MQTT-diensten controleren. Geen automatische wijzigingen."},
- "broker-auto-apply":{de:"Empfehlung übernehmen",en:"Apply recommendation",fr:"Appliquer la recommandation",es:"Aplicar recomendación",nl:"Advies toepassen"},
- "broker-auto-register":{de:"Internen Broker anmelden",en:"Register internal broker",fr:"Enregistrer le broker interne",es:"Registrar broker interno",nl:"Interne broker registreren"},
- "broker-auto-check":{de:"Broker prüfen",en:"Check brokers",fr:"Vérifier les brokers",es:"Comprobar brokers",nl:"Brokers controleren"}
-};
-function translateAutoBroker(){for(const [id,labels] of Object.entries(autoBrokerLabels))document.getElementById(id).textContent=l(labels);}
-document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",translateAutoBroker);
-async function checkBrokerSetup(){
- const button=document.getElementById("broker-auto-check");button.disabled=true;
- document.getElementById("broker-auto-apply").disabled=true;
- try{
-  const response=await fetch(apiUrl("api/broker-auto"),{cache:"no-store"});
-  if(!response.ok)throw new Error("broker_check_failed");
-  const decision=await response.json();
-  const apply=document.getElementById("broker-auto-apply"),register=document.getElementById("broker-auto-register");
-  apply.hidden=decision.can_apply!==true;apply.disabled=apply.hidden;
-  register.hidden=decision.can_register!==true;register.disabled=register.hidden;
-  const labels={
-    external:{de:"Externer Broker empfohlen – bestehende Verbindung beibehalten bzw. prüfen.",en:"External broker recommended – keep or verify existing connection.",fr:"Broker externe recommandé – conserver ou vérifier la connexion.",es:"Broker externo recomendado – conservar o verificar conexión.",nl:"Externe broker aanbevolen – bestaande verbinding behouden of controleren."},
-    builtin:{de:"Interner Broker empfohlen – keine bestehende MQTT-Integration erkannt.",en:"Internal broker recommended – no existing MQTT integration detected.",fr:"Broker interne recommandé – aucune intégration MQTT existante détectée.",es:"Broker interno recomendado – no se detectó integración MQTT.",nl:"Interne broker aanbevolen – geen bestaande MQTT-integratie gevonden."},
-    unchanged:{de:"Bestehende Einstellungen beibehalten – automatische Auswahl nicht sicher möglich.",en:"Keep existing settings – automatic selection not safe.",fr:"Conserver les réglages – sélection automatique non sûre.",es:"Conservar ajustes – selección automática no segura.",nl:"Instellingen behouden – automatische keuze niet veilig."}
-  };
-  const active=decision.reason==="existing_connection_active";
-  const activeText=decision.mode==="external"?l({de:"Vorhandener externer MQTT-Broker verbunden. Keine Umstellung erforderlich.",en:"Existing external MQTT broker connected. No change required.",fr:"Broker MQTT externe connecté. Aucun changement requis.",es:"Broker MQTT externo conectado. No requiere cambios.",nl:"Bestaande externe MQTT-broker verbonden. Geen wijziging nodig."}):l({de:"Interner HA-Broker verbunden.",en:"Internal HA broker connected.",fr:"Broker HA interne connecté.",es:"Broker HA interno conectado.",nl:"Interne HA-broker verbonden."});
-  showMessage("broker-auto-result",active?activeText:l(labels[decision.mode]||labels.unchanged));
- }catch(_error){showMessage("broker-auto-result",l({de:"Broker-Prüfung fehlgeschlagen.",en:"Broker check failed.",fr:"Échec de la vérification.",es:"Error de comprobación.",nl:"Brokercontrole mislukt."}),"error");}
- finally{button.disabled=false;}
-}
-document.getElementById("broker-auto-check").addEventListener("click",checkBrokerSetup);
-document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",checkBrokerSetup);
-async function brokerSetupAction(action){
- const apply=action==="apply";
- const question=apply?l({de:"Empfehlung nur für eine Neuinstallation übernehmen und Better GroBro neu starten?",en:"Apply recommendation for a new installation only and restart Better GroBro?",fr:"Appliquer la recommandation uniquement pour une nouvelle installation et redémarrer Better GroBro ?",es:"¿Aplicar recomendación solo para una instalación nueva y reiniciar Better GroBro?",nl:"Advies alleen voor een nieuwe installatie toepassen en Better GroBro herstarten?"}):l({de:"Den laufenden internen MQTT-Broker bei Home Assistant anmelden?",en:"Register the running internal MQTT broker with Home Assistant?",fr:"Enregistrer le broker MQTT interne actif auprès de Home Assistant ?",es:"¿Registrar el broker MQTT interno activo en Home Assistant?",nl:"De actieve interne MQTT-broker bij Home Assistant registreren?"});
- if(!window.confirm(question))return;
- const button=document.getElementById(apply?"broker-auto-apply":"broker-auto-register");button.disabled=true;
- try{
-  const response=await fetch(apiUrl("api/broker-auto/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
-  const result=await response.json();if(!response.ok)throw new Error("blocked");
-  showMessage("broker-auto-result",apply?l({de:"Einstellungen gespeichert. Better GroBro startet neu.",en:"Settings saved. Better GroBro is restarting.",fr:"Réglages enregistrés. Better GroBro redémarre.",es:"Ajustes guardados. Better GroBro se reinicia.",nl:"Instellingen opgeslagen. Better GroBro herstart."}):result.discovery_announced?l({de:"MQTT-Integration in Home Assistant bestätigen.",en:"Confirm the MQTT integration in Home Assistant.",fr:"Confirmer l’intégration MQTT dans Home Assistant.",es:"Confirmar la integración MQTT en Home Assistant.",nl:"Bevestig de MQTT-integratie in Home Assistant."}):l({de:"Dienst registriert. Vorhandene MQTT-Integration wurde nicht geändert.",en:"Service registered. Existing MQTT integration unchanged.",fr:"Service enregistré. Intégration MQTT existante inchangée.",es:"Servicio registrado. Integración MQTT existente sin cambios.",nl:"Dienst geregistreerd. Bestaande MQTT-integratie ongewijzigd."}));
- }catch(_error){showMessage("broker-auto-result",l({de:"Vorgang nicht bestätigt. Bestehende Broker-Konfiguration prüfen.",en:"Operation not confirmed. Check existing broker configuration.",fr:"Opération non confirmée. Vérifier la configuration du broker.",es:"Operación no confirmada. Revisar configuración del broker.",nl:"Bewerking niet bevestigd. Controleer brokerconfiguratie."}),"error");}
- finally{if(!apply)button.disabled=false;}
-}
-document.getElementById("broker-auto-apply").addEventListener("click",()=>brokerSetupAction("apply"));
-document.getElementById("broker-auto-register").addEventListener("click",()=>brokerSetupAction("register"));
-document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",()=>{
- document.getElementById("migration-status-check").textContent=l({de:"Migrationsstatus prüfen",en:"Check migration status",fr:"Vérifier la migration",es:"Comprobar migración",nl:"Migratiestatus controleren"});
-});
-document.getElementById("migration-status-check").addEventListener("click",async()=>{
- const button=document.getElementById("migration-status-check");button.disabled=true;
- try{
-  const response=await fetch(apiUrl("api/broker-migration/status"),{cache:"no-store"});
-  if(!response.ok)throw new Error("status");
-  const data=await response.json();
-  const labels={
-    idle:{de:"Keine Migration vorbereitet.",en:"No migration prepared.",fr:"Aucune migration préparée.",es:"No hay migración preparada.",nl:"Geen migratie voorbereid."},
-    prepared:{de:"Sicherung vorbereitet. Neue Verbindung noch nicht bestätigt.",en:"Backup prepared. New route not confirmed.",fr:"Sauvegarde préparée. Nouvelle connexion non confirmée.",es:"Copia preparada. Nueva conexión sin confirmar.",nl:"Back-up voorbereid. Nieuwe verbinding niet bevestigd."},
-    route_observed:{de:"Neuer Kommunikationsweg beobachtet. Weitere Prüfungen erforderlich.",en:"New route observed. Further checks required.",fr:"Nouvelle connexion observée. Autres contrôles nécessaires.",es:"Nueva conexión observada. Faltan comprobaciones.",nl:"Nieuwe verbinding waargenomen. Verdere controles nodig."}
-  };
-  let message=l(labels[data.stage]||labels.idle);
-  if(data.stage!=="idle"){
-   message+=" "+l({de:"Gesicherte Topics",en:"Backed-up topics",fr:"Topics sauvegardés",es:"Temas respaldados",nl:"Opgeslagen topics"})+": "+Number(data.observed_count||0)+". ";
-   message+=l({de:"Entitäten",en:"Entities",fr:"Entités",es:"Entidades",nl:"Entiteiten"})+": "+Number(data.entity_count||0)+". ";
-   if(data.entity_check)message+=l({de:"Nicht verfügbare Entitäten",en:"Unavailable entities",fr:"Entités indisponibles",es:"Entidades no disponibles",nl:"Niet beschikbare entiteiten"})+": "+Number(data.entity_check.unavailable_count||0)+". ";
-   if(data.telemetry_check)message+=l({de:"Geräte mit neuen Messwerten",en:"Devices with fresh measurements",fr:"Appareils avec nouvelles mesures",es:"Dispositivos con nuevas mediciones",nl:"Apparaten met nieuwe metingen"})+": "+Number(data.telemetry_check.observed_count)+"/"+Number(data.telemetry_check.expected_count)+". ";
-   if(data.readback_check)message+=l({de:"Geräte mit Registerantwort",en:"Devices with register response",fr:"Appareils avec réponse de registre",es:"Dispositivos con respuesta de registro",nl:"Apparaten met registerantwoord"})+": "+Number(data.readback_check.observed_count)+"/"+Number(data.readback_check.expected_count)+". ";
-   if(data.cleanup_preview){
-    const p=data.cleanup_preview;
-    message+=l({de:"Bereinigungskandidaten (nicht freigegeben)",en:"Cleanup candidates (not authorized)",fr:"Candidats au nettoyage (non autorisé)",es:"Candidatos a limpieza (no autorizada)",nl:"Opschoningskandidaten (niet toegestaan)"})+": "+Number(p.candidate_count)+". ";
-    message+=l({de:"Geänderte alte Einträge",en:"Changed old entries",fr:"Anciennes entrées modifiées",es:"Entradas antiguas modificadas",nl:"Gewijzigde oude items"})+": "+Number(p.changed_count)+". ";
-    message+=l({de:"Abweichende oder fehlende neue Einträge",en:"Different or missing new entries",fr:"Nouvelles entrées différentes ou absentes",es:"Entradas nuevas diferentes o ausentes",nl:"Afwijkende of ontbrekende nieuwe items"})+": "+Number(p.new_not_matching_count)+". ";
-   }
-
-
-
-   message+=l({de:"Bereinigung gesperrt.",en:"Cleanup blocked.",fr:"Nettoyage bloqué.",es:"Limpieza bloqueada.",nl:"Opschoning geblokkeerd."});
-  }
-  showMessage("migration-status-result",message);
- }catch(_error){showMessage("migration-status-result",l({de:"Migrationsstatus nicht verfügbar.",en:"Migration status unavailable.",fr:"État de migration indisponible.",es:"Estado de migración no disponible.",nl:"Migratiestatus niet beschikbaar."}),"error");}
- finally{button.disabled=false;}
-});
-const migrationActionLabels={
- "migration-preview":{de:"Bereinigung prüfen",en:"Preview cleanup",fr:"Vérifier le nettoyage",es:"Comprobar limpieza",nl:"Opschoning controleren"},
- "migration-activate":{de:"Internen Broker aktivieren",en:"Activate internal broker",fr:"Activer le broker interne",es:"Activar broker interno",nl:"Interne broker activeren"},
- "migration-rollback":{de:"Zum externen Broker zurück",en:"Return to external broker",fr:"Revenir au broker externe",es:"Volver al broker externo",nl:"Terug naar externe broker"},
- "migration-prepare":{de:"Migration vorbereiten",en:"Prepare migration",fr:"Préparer la migration",es:"Preparar migración",nl:"Migratie voorbereiden"},
- "migration-verify":{de:"Migration überprüfen",en:"Verify migration",fr:"Vérifier la migration",es:"Verificar migración",nl:"Migratie verifiëren"}
-};
-document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",()=>{
- for(const [id,labels] of Object.entries(migrationActionLabels))document.getElementById(id).textContent=l(labels);
-});
-async function migrationAction(action){
- const prepare=action==="prepare";
- const switching=action==="activate"||action==="rollback";
- const question=switching?(action==="activate"?l({de:"Internen Broker aktivieren und Better GroBro neu starten? Home Assistant muss anschließend separat umgestellt werden. Andere MQTT-Geräte können betroffen sein.",en:"Activate the internal broker and restart Better GroBro? Reconfigure Home Assistant separately afterwards. Other MQTT devices may be affected.",fr:"Activer le broker interne et redémarrer Better GroBro ? Reconfigurer Home Assistant séparément. D’autres appareils MQTT peuvent être affectés.",es:"¿Activar el broker interno y reiniciar Better GroBro? Reconfigurar Home Assistant por separado. Otros dispositivos MQTT pueden verse afectados.",nl:"Interne broker activeren en Better GroBro herstarten? Configureer Home Assistant daarna apart. Andere MQTT-apparaten kunnen worden beïnvloed."}):l({de:"Home Assistant muss bereits den alten Broker erreichen. Better GroBro zurückstellen und neu starten?",en:"Home Assistant must already reach the old broker. Restore Better GroBro and restart?",fr:"Home Assistant doit déjà joindre l’ancien broker. Restaurer Better GroBro et redémarrer ?",es:"Home Assistant debe alcanzar el broker anterior. ¿Restaurar Better GroBro y reiniciar?",nl:"Home Assistant moet de oude broker al bereiken. Better GroBro terugzetten en herstarten?"})):prepare?l({de:"Gespeicherte Broker-Einstellungen verwenden und eigene Discovery-Einträge sichern? Der Broker wird nicht gewechselt.",en:"Use saved broker settings and back up owned discovery entries? The broker will not be switched.",fr:"Utiliser les réglages enregistrés et sauvegarder les entrées propres ? Le broker ne sera pas changé.",es:"¿Usar ajustes guardados y respaldar entradas propias? No se cambiará el broker.",nl:"Opgeslagen instellingen gebruiken en eigen discovery-items opslaan? De broker wordt niet gewijzigd."}):l({de:"Neuen MQTT-Kommunikationsweg und Entitäten prüfen?",en:"Verify the new MQTT route and entities?",fr:"Vérifier la nouvelle connexion MQTT et les entités ?",es:"¿Verificar nueva ruta MQTT y entidades?",nl:"Nieuwe MQTT-route en entiteiten verifiëren?"});
- if(action!=="preview"&&!window.confirm(question))return;
- const buttons=["migration-prepare","migration-verify","migration-status-check","migration-activate","migration-rollback","migration-preview"].map(id=>document.getElementById(id));
- buttons.forEach(b=>b.disabled=true);
- try{
-  const response=await fetch(apiUrl("api/broker-migration/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
-  if(!response.ok)throw new Error("blocked");
-  const result=await response.json();
-  if(result.restart_required){showMessage("migration-status-result",l({de:"Broker-Modus gespeichert. Better GroBro startet neu.",en:"Broker mode saved. Better GroBro is restarting.",fr:"Mode enregistré. Better GroBro redémarre.",es:"Modo guardado. Better GroBro se reinicia.",nl:"Broker-modus opgeslagen. Better GroBro herstart."}));return;}
-  buttons[2].disabled=false;
-  buttons[2].click();
- }catch(_error){showMessage("migration-status-result",l({de:"Migration nicht bestätigt. Gespeicherte Einstellungen, Broker-Verbindung und Entitäten prüfen.",en:"Migration not confirmed. Check saved settings, broker connection and entities.",fr:"Migration non confirmée. Vérifier les réglages, la connexion et les entités.",es:"Migración no confirmada. Comprobar ajustes, conexión y entidades.",nl:"Migratie niet bevestigd. Controleer instellingen, verbinding en entiteiten."}),"error");}
- finally{buttons.forEach(b=>b.disabled=false);}
-}
-document.getElementById("migration-prepare").addEventListener("click",()=>migrationAction("prepare"));
-document.getElementById("migration-verify").addEventListener("click",()=>migrationAction("verify"));
-document.getElementById("migration-activate").addEventListener("click",()=>migrationAction("activate"));
-document.getElementById("migration-rollback").addEventListener("click",()=>migrationAction("rollback"));
-document.getElementById("migration-preview").addEventListener("click",()=>migrationAction("preview"));
-const sourceTransitionLabels={
- "source-activate":{de:"Internen Growatt-Broker aktivieren",en:"Activate internal Growatt broker",fr:"Activer le broker Growatt interne",es:"Activar broker Growatt interno",nl:"Interne Growatt-broker activeren"},
- "source-rollback":{de:"Externen Growatt-Broker wiederherstellen",en:"Restore external Growatt broker",fr:"Restaurer le broker Growatt externe",es:"Restaurar broker Growatt externo",nl:"Externe Growatt-broker herstellen"}
-};
-document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",()=>{
- for(const [id,labels] of Object.entries(sourceTransitionLabels))document.getElementById(id).textContent=l(labels);
-});
-async function sourceTransition(action){
- const activate=action==="activate";
- const question=activate?l({de:"Nur den Growatt-Broker umstellen und Better GroBro neu starten? Die Growatt-Geräte müssen anschließend auf die neue Adresse umgestellt werden. HA-MQTT bleibt unverändert.",en:"Switch only the Growatt broker and restart Better GroBro? Devices must then be redirected to the new address. HA MQTT stays unchanged.",fr:"Changer uniquement le broker Growatt et redémarrer ? Les appareils doivent ensuite être redirigés. MQTT HA reste inchangé.",es:"¿Cambiar solo el broker Growatt y reiniciar? Después hay que redirigir los dispositivos. MQTT HA no cambia.",nl:"Alleen de Growatt-broker wijzigen en herstarten? Apparaten moeten daarna naar het nieuwe adres. HA MQTT blijft ongewijzigd."}):l({de:"Externen Growatt-Broker wiederherstellen und neu starten? Geräte-Endpunkte müssen separat zurückgestellt werden.",en:"Restore external Growatt broker and restart? Device endpoints must be restored separately.",fr:"Restaurer le broker Growatt externe et redémarrer ? Restaurer séparément les adresses des appareils.",es:"¿Restaurar broker Growatt externo y reiniciar? Restaurar por separado las direcciones de los dispositivos.",nl:"Externe Growatt-broker herstellen en herstarten? Apparaatadressen apart herstellen."});
- if(!window.confirm(question))return;
- const buttons=["source-activate","source-rollback"].map(id=>document.getElementById(id));
- buttons.forEach(b=>b.disabled=true);
- try{
-  const response=await fetch(apiUrl("api/source-transition/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
-  if(!response.ok)throw new Error("blocked");
-  const result=await response.json();
-  if(!result.restart_required)throw new Error("not_saved");
-  showMessage("source-transition-result",l({de:"Quellbroker gespeichert. Better GroBro startet neu. Geräte-Endpunkte unverändert.",en:"Source broker saved. Better GroBro is restarting. Device endpoints unchanged.",fr:"Broker source enregistré. Redémarrage. Adresses des appareils inchangées.",es:"Broker de origen guardado. Reiniciando. Direcciones de dispositivos sin cambios.",nl:"Bronbroker opgeslagen. Herstart. Apparaatadressen ongewijzigd."}));
- }catch(_error){showMessage("source-transition-result",l({de:"Wechsel blockiert. Gespeicherte Einstellungen, Portfreigabe und Broker-Verbindung prüfen.",en:"Switch blocked. Check saved settings, port mapping and broker connection.",fr:"Changement bloqué. Vérifier les réglages, le port et la connexion.",es:"Cambio bloqueado. Comprobar ajustes, puerto y conexión.",nl:"Wissel geblokkeerd. Controleer instellingen, poort en verbinding."}),"error");}
- finally{buttons.forEach(b=>b.disabled=false);}
-}
-document.getElementById("source-activate").addEventListener("click",()=>sourceTransition("activate"));
-document.getElementById("source-rollback").addEventListener("click",()=>sourceTransition("rollback"));
-function updateBrokerFields(){
-  const groups=[
-    ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
-      l({de:"Netzwerk: 7006/tcp freigeben, sofern kein anderer Dienst den Port belegt. Zertifikat und Schlüssel leer lassen für automatische Erstellung.",en:"Network: map 7006/tcp if available. Leave certificate and key empty for automatic generation.",fr:"Réseau : mapper 7006/tcp si disponible. Laisser le certificat et la clé vides pour la génération automatique.",es:"Red: asignar 7006/tcp si está disponible. Dejar certificado y clave vacíos para generarlos automáticamente.",nl:"Netwerk: wijs 7006/tcp toe indien beschikbaar. Laat certificaat en sleutel leeg voor automatische aanmaak."})],
-    ["HA_BROKER",["HA_BROKER_USER","HA_BROKER_PASS"],["TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_USER","TARGET_MQTT_PASS","TARGET_MQTT_TLS"],"ha-broker-help",
-      l({de:"Netzwerk: 1883/tcp freigeben (nur lokales Netz) und die MQTT-Integration von Home Assistant mit diesen Zugangsdaten verbinden. Vorhandene Portbelegung prüfen.",en:"Network: map 1883/tcp (local network only) and configure the Home Assistant MQTT integration with these credentials. Check existing port usage.",fr:"Réseau : mapper 1883/tcp (réseau local uniquement) et configurer MQTT dans Home Assistant avec ces identifiants. Vérifier les ports occupés.",es:"Red: asignar 1883/tcp (solo red local) y configurar MQTT en Home Assistant con estas credenciales. Comprobar los puertos ocupados.",nl:"Netwerk: wijs 1883/tcp toe (alleen lokaal netwerk) en configureer MQTT in Home Assistant met deze gegevens. Controleer poortgebruik."})]
-  ];
-  for(const [mode,internal,external,helpId,help] of groups){
-    const builtin=document.getElementById("cfg-"+mode).value==="builtin";
-    for(const [keys,hide] of [[internal.filter(key=>key!=="DEVICE_BROKER_ALLOW"),!builtin],[external,builtin]]){
-      for(const key of keys){
-        const field=document.getElementById("cfg-"+key)?.closest(".field");
-        if(field)field.hidden=hide;
-      }
-    }
-    const note=document.getElementById(helpId);
-    note.hidden=mode==="HA_BROKER"&&!builtin;
-    note.textContent=mode==="DEVICE_BROKER"&&!builtin?l({de:"Optional: Seriennummern kommagetrennt eintragen, speichern und unter Add-on → Netzwerk einen freien Host-Port für 7006/tcp zuweisen. Erst danach den internen Growatt-Broker aktivieren.",en:"Optional: enter comma-separated serial numbers, save, and assign a free host port for 7006/tcp in the add-on Network settings. Then activate the internal Growatt broker.",fr:"Facultatif : saisir les numéros de série séparés par des virgules, enregistrer et attribuer un port hôte libre à 7006/tcp dans Réseau. Activer ensuite le broker Growatt interne.",es:"Opcional: introducir números de serie separados por comas, guardar y asignar un puerto libre a 7006/tcp en Red. Después activar el broker Growatt interno.",nl:"Optioneel: serienummers met komma’s invoeren, opslaan en een vrije hostpoort voor 7006/tcp in Netwerk instellen. Daarna de interne Growatt-broker activeren."}):help;
-  }
-}
-for(const key of ["DEVICE_BROKER","HA_BROKER"]){
-  document.getElementById("cfg-"+key).addEventListener("change",updateBrokerFields);
-}
-updateBrokerFields();
 function fillConfig(options){
   for(const key of CONFIG_KEYS){const el=document.getElementById("cfg-"+key);if(!el)continue;const value=options[key];if(BOOL_KEYS.has(key))el.checked=Boolean(value);else el.value=value??"";}
-  updateBrokerFields();
 }
 document.getElementById("cfg-MAX_BAT").addEventListener("change",renderBatteries);
 function collectConfig(){
@@ -1218,39 +1006,6 @@ function collectConfigChanges(){
   if(configBaseline===null)throw new Error("Konfiguration konnte nicht geladen werden");
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
-}
-function renderBrokerStatus(state){
-  const words={
-    connected:l({de:"Verbunden",en:"Connected",fr:"Connecté",es:"Conectado",nl:"Verbonden"}),
-    active:l({de:"Aktiv",en:"Active",fr:"Actif",es:"Activo",nl:"Actief"}),
-    disconnected:l({de:"Nicht verbunden",en:"Disconnected",fr:"Déconnecté",es:"Desconectado",nl:"Niet verbonden"}),
-    unknown:l({de:"Status unbekannt",en:"Status unknown",fr:"État inconnu",es:"Estado desconocido",nl:"Status onbekend"}),
-    internal:l({de:"Intern",en:"Internal",fr:"Interne",es:"Interno",nl:"Intern"}),
-    external:l({de:"Extern",en:"External",fr:"Externe",es:"Externo",nl:"Extern"})
-  };
-  for(const side of ["source","target"]){
-    const connected=state?.[side+"_connected"];
-    const mode=state?.[side+"_mode"];
-    const status=connected===true?(side==="source"&&mode==="builtin"?words.active:words.connected):connected===false?words.disconnected:words.unknown;
-    document.getElementById(side+"-broker-led").className="cloud-led"+(connected===true?" ok":connected===false?" off":"");
-    document.getElementById(side+"-broker-status").textContent=(mode==="builtin"?words.internal+" · ":mode==="external"?words.external+" · ":"")+status;
-  }
-
-  const count=document.getElementById("source-broker-count");
-  count.hidden=!(state?.source_mode==="builtin"&&state.source_connected===true&&Number.isInteger(state.connected_devices));
-  count.textContent=count.hidden?"":l({de:"Verbundene Geräte",en:"Connected devices",fr:"Appareils connectés",es:"Dispositivos conectados",nl:"Verbonden apparaten"})+": "+state.connected_devices;
-}
-async function loadBrokerStatus(){
-  if(brokerRequestActive)return;
-  brokerRequestActive=true;
-  const controller=new AbortController();
-  const timeout=setTimeout(()=>controller.abort(),4000);
-  try{
-    const response=await fetch(apiUrl("api/broker-status"),{cache:"no-store",signal:controller.signal});
-    if(!response.ok)throw new Error("Broker status unavailable");
-    renderBrokerStatus(await response.json());
-  }catch(error){renderBrokerStatus(null);}
-  finally{clearTimeout(timeout);brokerRequestActive=false;}
 }
 async function loadCloudStatus(){
   const r=await fetch(apiUrl("api/cloud-status"),{cache:"no-store"});
@@ -1283,41 +1038,8 @@ async function loadConfig(){
   const stateDot=document.getElementById("overview-status-dot");
   stateDot.classList.toggle("ok",String(out.state||"").toLowerCase().includes("started")||String(out.state||"").toLowerCase().includes("running"));
 }
-function brokerFailureMessage(reason){
- const messages={
- shared_mqtt:{de:"Andere MQTT-Entitäten verwenden den externen Broker. Diese müssen vor dem HA-Broker-Wechsel migriert werden.",en:"Other MQTT entities use the external broker. Migrate them before switching the HA broker.",fr:"D’autres entités MQTT utilisent le broker externe. Migrez-les avant le changement.",es:"Otras entidades MQTT usan el broker externo. Migrarlas antes del cambio.",nl:"Andere MQTT-entiteiten gebruiken de externe broker. Migreer deze vóór de wissel."},
- port_required:{de:"Unter Add-on → Netzwerk zuerst einen freien Host-Port für 7006/tcp einstellen.",en:"First map a free host port for 7006/tcp in the add-on Network settings.",fr:"Attribuez d’abord un port hôte libre à 7006/tcp.",es:"Asigne primero un puerto libre a 7006/tcp.",nl:"Stel eerst een vrije hostpoort voor 7006/tcp in."},
- serials_required:{de:"Zuerst gültige Seriennummern kommagetrennt eintragen und speichern.",en:"Enter valid comma-separated serial numbers and save first.",fr:"Saisissez et enregistrez d’abord les numéros de série.",es:"Introduzca y guarde primero los números de serie.",nl:"Voer eerst geldige serienummers in en sla op."},
- ha_route_unverified:{de:"Der bisherige MQTT-Kommunikationsweg von Home Assistant konnte nicht bestätigt werden.",en:"The existing Home Assistant MQTT route could not be verified.",fr:"La connexion MQTT actuelle de Home Assistant n’a pas pu être confirmée.",es:"No se pudo verificar la conexión MQTT actual de Home Assistant.",nl:"De bestaande MQTT-verbinding van Home Assistant kon niet worden bevestigd."},
- discovery_missing:{de:"Keine bestätigten Better-GroBro-Discovery-Einträge auf dem bisherigen Broker gefunden.",en:"No verified Better GroBro discovery entries found on the existing broker.",fr:"Aucune entrée discovery Better GroBro confirmée.",es:"No se encontraron entradas discovery Better GroBro verificadas.",nl:"Geen bevestigde Better GroBro-discovery-items gevonden."},
- registry_incomplete:{de:"Die vorhandenen MQTT-Entitäten konnten nicht vollständig bestätigt werden.",en:"Existing MQTT entities could not all be verified.",fr:"Toutes les entités MQTT n’ont pas pu être confirmées.",es:"No se pudieron verificar todas las entidades MQTT.",nl:"Niet alle MQTT-entiteiten konden worden bevestigd."}
- };
- return l(messages[reason]||{de:"Broker-Wechsel blockiert. Aktuelle Verbindung und gespeicherte Einstellungen prüfen.",en:"Broker switch blocked. Check the current connection and saved settings.",fr:"Changement bloqué. Vérifier la connexion et les réglages.",es:"Cambio bloqueado. Compruebe conexión y ajustes.",nl:"Wissel geblokkeerd. Controleer verbinding en instellingen."});
-}
 async function saveConfig(){
-  const changes=collectConfigChanges();
-  const modes=["DEVICE_BROKER","HA_BROKER"].filter(key=>Object.prototype.hasOwnProperty.call(changes,key));
-  if(modes.length){
-    const show=(message,kind="error")=>showMessage("config-message",message,kind);
-    if(modes.length!==1){
-      show(l({de:"Bitte jeweils nur einen Broker umstellen.",en:"Switch one broker at a time.",fr:"Changer un seul broker à la fois.",es:"Cambie un solo broker a la vez.",nl:"Wijzig één broker tegelijk."}));return;
-    }
-    const key=modes[0],target=changes[key];
-    delete changes[key];
-    if(Object.keys(changes).length){
-      show(l({de:"Bitte zuerst die übrigen Einstellungen speichern: Broker-Modus auf den bisherigen Wert zurücksetzen, speichern und danach wechseln.",en:"Save other settings first: restore the previous broker mode, save, then switch.",fr:"Enregistrer d’abord les autres réglages : rétablir le mode précédent, enregistrer, puis changer.",es:"Guarde primero los otros ajustes: restaure el modo anterior, guarde y cambie después.",nl:"Sla eerst andere instellingen op: herstel de vorige modus, sla op en wissel daarna."}));return;
-    }
-    const question=key==="DEVICE_BROKER"?l({de:"Growatt-Broker wechseln? Die Geräteadressen müssen danach passend eingerichtet werden.",en:"Switch the Growatt broker? Device addresses must then be configured accordingly.",fr:"Changer le broker Growatt ? Configurer ensuite les adresses des appareils.",es:"¿Cambiar el broker Growatt? Configure después las direcciones de los dispositivos.",nl:"Growatt-broker wijzigen? Stel daarna de apparaatadressen in."}):l({de:"HA-Broker wechseln? Home Assistant muss anschließend den neuen Broker verwenden. Andere MQTT-Geräte dürfen dadurch nicht verloren gehen.",en:"Switch the HA broker? Home Assistant must use the new broker afterwards. Other MQTT devices must not be lost.",fr:"Changer le broker HA ? Home Assistant devra utiliser le nouveau broker. Les autres appareils MQTT doivent être préservés.",es:"¿Cambiar el broker HA? Home Assistant debe usar el nuevo broker después. No deben perderse otros dispositivos MQTT.",nl:"HA-broker wijzigen? Home Assistant moet daarna de nieuwe broker gebruiken. Andere MQTT-apparaten mogen niet verloren gaan."});
-    if(!window.confirm(question))return;
-    const endpoint=key==="DEVICE_BROKER"?"api/source-transition/"+(target==="builtin"?"activate":"rollback"):"api/broker-migration/switch";
-    const response=await fetch(apiUrl(endpoint),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true,target}),cache:"no-store"});
-    const result=await response.json();
-    if(!response.ok){show(brokerFailureMessage(result.reason));return;}
-    show(l({de:"Broker-Modus gespeichert. Better GroBro startet neu.",en:"Broker mode saved. Better GroBro is restarting.",fr:"Mode enregistré. Better GroBro redémarre.",es:"Modo guardado. Better GroBro se reinicia.",nl:"Broker-modus opgeslagen. Better GroBro herstart."}),"ok");
-    if(result.restart_required)setTimeout(goBackToAddon,900);
-    return;
-  }
-  const r=await fetch(apiUrl("api/config"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({options:changes})});
+  const r=await fetch(apiUrl("api/config"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({options:collectConfigChanges()})});
   const out=await r.json();if(!r.ok){showMessage("config-message",out.error||(l({de:"Speichern fehlgeschlagen",fr:"Échec de l'enregistrement",es:"Error al guardar",nl:"Opslaan mislukt",en:"Save failed"})),"error");return;}
   showMessage("config-message",l({de:"Konfiguration gespeichert. Better GroBro wird neu gestartet…",fr:"Configuration enregistrée. Better GroBro redémarre…",es:"Configuración guardada. Better GroBro se reinicia…",nl:"Configuratie opgeslagen. Better GroBro wordt herstart…",en:"Configuration saved. Better GroBro is restarting…"}));setTimeout(goBackToAddon, 900);
 }
@@ -1462,112 +1184,6 @@ document.getElementById("raw-dump-download").addEventListener("click",()=>downlo
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
 document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
 document.getElementById("debug-clear").addEventListener("click",()=>clearDebugFiles().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error")));
-const setupLabels={
-  "setup-migrate":{de:"Gerät umstellen (experimentell)",en:"Migrate device (experimental)",fr:"Migrer l’appareil (expérimental)",es:"Migrar dispositivo (experimental)",nl:"Apparaat migreren (experimenteel)"},
-  "setup-recover":{de:"Originaladresse wiederherstellen (experimentell)",en:"Restore original address (experimental)",fr:"Restaurer l’adresse initiale (expérimental)",es:"Restaurar dirección original (experimental)",nl:"Oorspronkelijk adres herstellen (experimenteel)"},
-  "setup-serial-label":{de:"Seriennummer für Endpunktdiagnose",en:"Serial number for endpoint diagnostics",fr:"Numéro de série pour le diagnostic",es:"Número de serie para diagnóstico",nl:"Serienummer voor diagnose"},
-  "setup-save-endpoint":{de:"Ursprünglichen Endpunkt sichern",en:"Save original endpoint",fr:"Sauvegarder le point de connexion initial",es:"Guardar conexión original",nl:"Oorspronkelijk endpoint opslaan"},
-  "setup-local-check":{de:"Lokalen Endpunkt prüfen",en:"Check local endpoint",fr:"Vérifier la connexion locale",es:"Comprobar conexión local",nl:"Lokaal endpoint controleren"},
-  "setup-title":{de:"Geräte automatisch suchen",en:"Discover devices",fr:"Rechercher les appareils",es:"Buscar dispositivos",nl:"Apparaten zoeken"},
-  "setup-help":{de:"Nur lesende Suche im eigenen Growatt-Konto. Keine Geräteeinstellungen werden geändert.",en:"Read-only discovery in your own Growatt account. No device settings are changed.",fr:"Recherche en lecture seule dans votre compte Growatt. Aucun réglage modifié.",es:"Búsqueda de solo lectura en su cuenta Growatt. No se modifican ajustes.",nl:"Alleen-lezen zoeken in uw Growatt-account. Geen instellingen worden gewijzigd."},
-  "setup-user-label":{de:"Benutzername",en:"Username",fr:"Identifiant",es:"Usuario",nl:"Gebruikersnaam"},
-  "setup-pass-label":{de:"Passwort",en:"Password",fr:"Mot de passe",es:"Contraseña",nl:"Wachtwoord"},
-  "setup-read-label":{de:"MQTT-Einstellungen prüfen (kann länger dauern)",en:"Check MQTT settings (may take longer)",fr:"Vérifier les paramètres MQTT (peut prendre plus de temps)",es:"Comprobar ajustes MQTT (puede tardar más)",nl:"MQTT-instellingen controleren (kan langer duren)"},
-  "setup-report":{de:"Diagnosebericht herunterladen",en:"Download diagnostic report",fr:"Télécharger le rapport de diagnostic",es:"Descargar informe de diagnóstico",nl:"Diagnoserapport downloaden"},
-  "setup-discover":{de:"Geräte suchen",en:"Discover devices",fr:"Rechercher",es:"Buscar",nl:"Zoeken"}
-};
-let setupReport=null;
-async function endpointDiagnostic(action){
- const save=action==="prepare",write=action==="migrate"||action==="recover",cloud=save||action==="migrate";
- const serial=document.getElementById("setup-serial").value.trim();
- const user=document.getElementById("setup-user"),pass=document.getElementById("setup-pass");
- if(!/^[A-Za-z0-9]{6,40}$/.test(serial)||(cloud&&(!user.value||!pass.value))){
-  showMessage("setup-endpoint-message",l({de:"Seriennummer und für die Sicherung Growatt-Zugangsdaten eingeben.",en:"Enter serial and, for backup, Growatt credentials.",fr:"Saisir le numéro de série et les identifiants Growatt pour la sauvegarde.",es:"Introduzca el número de serie y las credenciales Growatt para guardar.",nl:"Voer serienummer en voor de back-up Growatt-inloggegevens in."}),"error");return;
- }
- if(write){
-  if(!window.confirm(serial+" — "+l({de:"Experimenteller Schreibzugriff auf Register 17. Das Gerät kann seine Verbindung verlieren. Nur fortfahren, wenn du die Adresse nötigenfalls manuell wiederherstellen kannst. Kein automatischer Wiederholungsversuch.",en:"Experimental register 17 write. The device may lose connectivity. Continue only if you can restore its address manually. No automatic retry.",fr:"Écriture expérimentale du registre 17. Risque de perte de connexion. Continuer uniquement si vous pouvez restaurer l’adresse manuellement. Aucun nouvel essai automatique.",es:"Escritura experimental del registro 17. El dispositivo puede perder la conexión. Continúe solo si puede restaurar la dirección manualmente. Sin reintentos automáticos.",nl:"Experimentele schrijfactie naar register 17. Het apparaat kan de verbinding verliezen. Ga alleen door als je het adres handmatig kunt herstellen. Geen automatische herhaling."})))return;
- }else if(!window.confirm(l({de:"Endpunkt ausschließlich lesend prüfen? Es werden keine Geräteparameter geändert.",en:"Run read-only endpoint diagnostics? No device settings are changed.",fr:"Lancer le diagnostic en lecture seule ? Aucun réglage modifié.",es:"¿Ejecutar diagnóstico de solo lectura? No se cambian ajustes.",nl:"Alleen-lezen diagnose uitvoeren? Geen instellingen gewijzigd."})))return;
- const buttons=["setup-save-endpoint","setup-local-check","setup-migrate","setup-recover","setup-discover"].map(id=>document.getElementById(id));
- buttons.forEach(b=>b.disabled=true);
- const payload={serial,confirm:true,experimental:write};
- if(cloud){payload.username=user.value;payload.password=pass.value;user.value="";pass.value="";}
- try{
-  const response=await fetch(apiUrl("api/cloud-setup/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"endpoint"},body:JSON.stringify(payload),cache:"no-store"});
-  const result=await response.json();
-  if(write){
-   if(!response.ok||result.write_attempted!==true)throw new Error("not_confirmed");
-   showMessage("setup-endpoint-message",l({de:"Schreibversuch abgeschlossen, Erfolg nicht bestätigt. Verbindung und Register prüfen. Nicht wiederholen.",en:"Write attempt completed, success unverified. Check connection and registers. Do not retry.",fr:"Tentative terminée, succès non confirmé. Vérifier la connexion et les registres. Ne pas répéter.",es:"Intento terminado, éxito no confirmado. Compruebe conexión y registros. No repita.",nl:"Schrijfpoging afgerond, succes niet bevestigd. Controleer verbinding en registers. Niet herhalen."}));return;
-  }
-  if(!response.ok||result.prepared!==true)throw new Error("not_confirmed");
-  showMessage("setup-endpoint-message",save?l({de:"Ursprünglicher Endpunkt gesichert. Keine Schreibzugriffe.",en:"Original endpoint saved. No writes.",fr:"Connexion initiale sauvegardée. Aucune écriture.",es:"Conexión original guardada. Sin escrituras.",nl:"Oorspronkelijk endpoint opgeslagen. Geen schrijfacties."}):l({de:"Lokaler Endpunkt stimmt mit dem gesicherten Ziel überein. Eine experimentelle Rückstellung ist separat möglich.",en:"Local endpoint matches the saved target. Experimental recovery is separately available.",fr:"Connexion locale conforme à la cible sauvegardée. Récupération expérimentale disponible séparément.",es:"Conexión local coincide con el destino guardado. Recuperación experimental disponible por separado.",nl:"Lokaal endpoint komt overeen met het opgeslagen doel. Experimenteel herstel is apart beschikbaar."}));
- }catch(_error){if(write){showMessage("setup-endpoint-message",l({de:"Schreibstatus unklar oder Vorgang blockiert. Gerät prüfen. Nicht wiederholen.",en:"Write status unclear or operation blocked. Check the device. Do not retry.",fr:"État d’écriture incertain ou opération bloquée. Vérifier l’appareil. Ne pas répéter.",es:"Estado incierto u operación bloqueada. Compruebe el dispositivo. No repita.",nl:"Schrijfstatus onzeker of geblokkeerd. Controleer het apparaat. Niet herhalen."}),"error");}else showMessage("setup-endpoint-message",l({de:"Endpunktdiagnose nicht bestätigt. Keine Änderungen am Gerät.",en:"Endpoint diagnostic not confirmed. No device changes.",fr:"Diagnostic non confirmé. Aucune modification.",es:"Diagnóstico no confirmado. Sin cambios.",nl:"Diagnose niet bevestigd. Geen apparaatwijzigingen."}),"error");}
- finally{buttons.forEach(b=>b.disabled=false);}
-}
-document.getElementById("setup-save-endpoint").addEventListener("click",()=>endpointDiagnostic("prepare"));
-document.getElementById("setup-local-check").addEventListener("click",()=>endpointDiagnostic("local-check"));
-document.getElementById("setup-migrate").addEventListener("click",()=>endpointDiagnostic("migrate"));
-document.getElementById("setup-recover").addEventListener("click",()=>endpointDiagnostic("recover"));
-
-document.getElementById("setup-report").addEventListener("click",()=>{
-  if(!setupReport)return;
-  const href=URL.createObjectURL(new Blob([JSON.stringify(setupReport,null,2)],{type:"application/json"}));
-  const anchor=document.createElement("a");
-  anchor.href=href;anchor.download="Better-GroBro-Cloud-Setup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
-  document.body.append(anchor);anchor.click();anchor.remove();
-  setTimeout(()=>URL.revokeObjectURL(href),1000);
-});
-function translateSetup(){for(const [id,labels] of Object.entries(setupLabels))document.getElementById(id).textContent=l(labels);}
-document.querySelector('[data-tab="cloud"]')?.addEventListener("click",translateSetup);
-document.getElementById("setup-discover").addEventListener("click",async()=>{
-  const button=document.getElementById("setup-discover"),user=document.getElementById("setup-user"),pass=document.getElementById("setup-pass"),result=document.getElementById("setup-result");
-  if(!user.value||!pass.value)return;
-  button.disabled=true;result.replaceChildren();setupReport=null;document.getElementById("setup-report").disabled=true;
-  document.getElementById("setup-message").hidden=true;
-  const body=JSON.stringify({username:user.value,password:pass.value,read_endpoints:document.getElementById("setup-read-endpoints").checked});
-  pass.value="";user.value="";
-  try{
-    const response=await fetch(apiUrl("api/cloud-setup/discover"),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"discover"},body,cache:"no-store"});
-    const data=await response.json();
-    if(data.report&&typeof data.report==="object"){setupReport=data.report;document.getElementById("setup-report").disabled=false;}
-    if(!response.ok)throw new Error("discovery_failed");
-    const statuses={
-      already_known:l({de:"Bereits eingerichtet",en:"Already configured",fr:"Déjà configuré",es:"Ya configurado",nl:"Al ingesteld"}),
-      candidate:l({de:"Neu",en:"New",fr:"Nouveau",es:"Nuevo",nl:"Nieuw"}),
-      upstream_only:"Original GroBro",
-      inverter_only:l({de:"Nur Wechselrichter",en:"Inverter only",fr:"Onduleur seul",es:"Solo inversor",nl:"Alleen omvormer"}),
-      unsupported:l({de:"Unbekannt",en:"Unknown",fr:"Inconnu",es:"Desconocido",nl:"Onbekend"})
-    };
-    const endpoint=data.broker||{};
-    const line=document.createElement("p");line.textContent="MQTT: "+(endpoint.ready?endpoint.host+":"+endpoint.port:l({de:"Nicht bestätigt",en:"Not confirmed",fr:"Non confirmé",es:"No confirmado",nl:"Niet bevestigd"}));result.append(line);
-    const reasons={
-      not_new_supported_device:{de:"Kein neues unterstütztes Gerät",en:"Not a new supported device",fr:"Appareil non nouveau ou non pris en charge",es:"Dispositivo no nuevo o no compatible",nl:"Geen nieuw ondersteund apparaat"},
-      logger_identity_requires_validation:{de:"Datenlogger-Zuordnung prüfen",en:"Logger identity requires validation",fr:"Identité du datalogger à vérifier",es:"Verificar identidad del registrador",nl:"Dataloggeridentiteit controleren"},
-      unverified_model:{de:"Modell nicht verifiziert",en:"Model not verified",fr:"Modèle non vérifié",es:"Modelo no verificado",nl:"Model niet geverifieerd"},
-      incomplete_inventory:{de:"Unvollständige Geräteliste",en:"Incomplete inventory",fr:"Inventaire incomplet",es:"Inventario incompleto",nl:"Onvolledige inventaris"},
-      broker_not_ready:{de:"Broker nicht bereit",en:"Broker not ready",fr:"Broker non prêt",es:"Broker no preparado",nl:"Broker niet gereed"},
-      invalid_destination:{de:"Ungültiges Ziel",en:"Invalid destination",fr:"Destination invalide",es:"Destino no válido",nl:"Ongeldige bestemming"},
-      readback_required:{de:"MQTT-Konfiguration nicht bestätigt",en:"MQTT settings not confirmed",fr:"Paramètres MQTT non confirmés",es:"Ajustes MQTT no confirmados",nl:"MQTT-instellingen niet bevestigd"},
-      already_target:{de:"Bereits richtige Adresse",en:"Already at target",fr:"Destination déjà correcte",es:"Destino ya correcto",nl:"Bestemming al correct"},
-      existing_nonstandard_destination:{de:"Abweichende bisherige Serveradresse",en:"Nonstandard current server",fr:"Serveur actuel non standard",es:"Servidor actual no estándar",nl:"Afwijkende huidige server"},
-      non_atomic_port_change:{de:"Portwechsel nicht sicher möglich",en:"Port change not safe",fr:"Changement de port non sûr",es:"Cambio de puerto no seguro",nl:"Poortwijziging niet veilig"},
-      live_validation_required:{de:"Praxistest erforderlich – keine Änderung",en:"Live validation required – no change",fr:"Validation réelle nécessaire – aucun changement",es:"Validación real necesaria – sin cambios",nl:"Praktijktest vereist – geen wijziging"}
-    };
-    for(const device of data.devices||[]){
-      const row=document.createElement("p");row.textContent=[device.display_name,device.serial,statuses[device.status]||"–",...(device.inverter_models||[])].join(" · ");result.append(row);
-      if(device.endpoint){
-        const detail=document.createElement("p");detail.className="muted";detail.textContent="MQTT: "+device.endpoint.host+":"+device.endpoint.port;result.append(detail);
-      }
-      if(device.migration){
-        const detail=document.createElement("p");detail.className="muted";
-        const plan=device.migration;
-        detail.textContent=(reasons[plan.reason]?l(reasons[plan.reason]):"–")+(plan.target?" · "+plan.target.host+":"+plan.target.port:"");
-        result.append(detail);
-      }
-    }
-    showMessage("setup-message",l({de:"Gefundene Geräte: ",en:"Devices found: ",fr:"Appareils trouvés : ",es:"Dispositivos encontrados: ",nl:"Gevonden apparaten: "})+(data.devices||[]).length);
-  }catch(_error){showMessage("setup-message",l({de:"Growatt-Suche fehlgeschlagen.",en:"Growatt discovery failed.",fr:"Échec de la recherche Growatt.",es:"Error de búsqueda Growatt.",nl:"Growatt-zoekopdracht mislukt."}),"error");}
-  finally{button.disabled=false;}
-});
 function showError(error){showMessage("config-message",error.message||String(error),"error");}
 loadConfig().then(loadBatteries).then(loadOverviewLogs).catch(showError);
 setInterval(()=>{
@@ -1626,20 +1242,6 @@ class _HeaderDeadlineReader:
             return bytes(line)
         finally:
             self._connection.settimeout(previous)
-
-def broker_failure_reason(exc):
-    """Expose only allowlisted, non-secret setup failures."""
-    return {
-        "Other MQTT entities detected; keep external HA target": "shared_mqtt",
-        "Publish a free device listener host port first": "port_required",
-        "Explicit valid device serial allowlist required": "serials_required",
-        "Explicit device serial allowlist required": "serials_required",
-        "Original Home Assistant MQTT route not verified": "ha_route_unverified",
-        "Active external HA broker required": "external_connection_required",
-        "No verified retained entries found; no cleanup prepared": "discovery_missing",
-        "Expected MQTT entity registry entries missing": "registry_incomplete",
-    }.get(str(exc), "setup_blocked")
-
 
 class BatteryIngressHandler(BaseHTTPRequestHandler):
     server_version = "BetterGroBroIngress/1.0"
@@ -1860,23 +1462,6 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
-        if path.endswith("/api/broker-migration/status"):
-            from grobro.broker.migration_runtime import migration_status
-            try:
-                result = migration_status()
-            except (OSError, ValueError, KeyError, TypeError):
-                self._send_json({"error": "Migration status unavailable"}, HTTPStatus.CONFLICT)
-                return
-            self._send_json(result)
-            return
-        if path.endswith("/api/broker-auto"):
-            from grobro.broker.auto import onboarding_status
-            self._send_json(onboarding_status())
-            return
-        if path.endswith("/api/broker-status"):
-            from grobro.broker.status import snapshot
-            self._send_json(snapshot())
-            return
         if path.endswith("/api/cloud-status"):
             from grobro.grobro.client import _current_cloud_policy
             self._send_json(cloud_status_snapshot(enabled=_current_cloud_policy().enabled))
@@ -1960,148 +1545,6 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if payload is None:
             return
 
-        if path.endswith(("/api/source-transition/activate", "/api/source-transition/rollback")):
-            if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
-                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
-                return
-            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
-                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
-                return
-            try:
-                from grobro.broker.source_transition import activate_device_broker, restore_external_device_broker
-                action = activate_device_broker if path.endswith("/activate") else restore_external_device_broker
-                result = action(confirmed=True)
-                self._send_json(result)
-                if result.get("restart_required"):
-                    schedule_restart()
-            except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
-                self._send_json({"error": "Source transition not confirmed", "reason": broker_failure_reason(exc)}, HTTPStatus.CONFLICT)
-            finally:
-                _CLOUD_SETUP_LOCK.release()
-            return
-
-        if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify", "/api/broker-migration/activate", "/api/broker-migration/rollback", "/api/broker-migration/preview", "/api/broker-migration/switch")):
-            if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
-                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
-                return
-            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
-                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
-                return
-            try:
-                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_telemetry, change_internal_transition, preview_internal_cleanup, switch_ha_broker
-                if path.endswith("/switch"):
-                    result = switch_ha_broker(target=payload.get("target"), confirmed=True)
-                elif path.endswith("/prepare"):
-                    result = prepare_internal_transition(confirmed=True)
-                elif path.endswith("/verify"):
-                    result = verify_internal_telemetry()
-                elif path.endswith("/preview"):
-                    result = preview_internal_cleanup()
-                else:
-                    result = change_internal_transition(target="builtin" if path.endswith("/activate") else "external", confirmed=True)
-                self._send_json(result)
-                if result.get("restart_required"):
-                    schedule_restart()
-            except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
-                self._send_json({"error": "Migration not confirmed", "reason": broker_failure_reason(exc)}, HTTPStatus.CONFLICT)
-            finally:
-                _CLOUD_SETUP_LOCK.release()
-            return
-
-        if path.endswith(("/api/broker-auto/apply", "/api/broker-auto/register")):
-            if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
-                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
-                return
-            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
-                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
-                return
-            try:
-                if path.endswith("/apply"):
-                    from grobro.broker.auto import apply_new_install_recommendation
-                    self._send_json(apply_new_install_recommendation(confirmed=True))
-                    schedule_restart()
-                else:
-                    from grobro.broker.ha_broker import internal_credentials
-                    from grobro.broker.status import snapshot
-                    from grobro.broker.supervisor_service import register_internal_service
-                    status = snapshot()
-                    ready = status["target_mode"] == "builtin" and status["target_connected"]
-                    result = register_internal_service(confirmed=True, broker_ready=ready, credentials=internal_credentials())
-                    self._send_json(result)
-            except (SupervisorConfigError, ValueError, OSError, TypeError):
-                self._send_json({"error": "Broker setup not confirmed"}, HTTPStatus.CONFLICT)
-            finally:
-                _CLOUD_SETUP_LOCK.release()
-            return
-
-        if path.endswith(("/api/cloud-setup/prepare", "/api/cloud-setup/local-check", "/api/cloud-setup/migrate", "/api/cloud-setup/recover")):
-            if self.headers.get("X-GroBro-Setup") != "endpoint" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
-                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
-                return
-            writing = path.endswith(("/migrate", "/recover"))
-            if writing and payload.get("experimental") is not True:
-                self._send_json({"error": "Experimental write confirmation required"}, HTTPStatus.BAD_REQUEST)
-                return
-            serial = payload.get("serial")
-            from grobro.cloud_setup.portal import SERIAL
-            if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
-                self._send_json({"error": "Invalid serial"}, HTTPStatus.BAD_REQUEST)
-                return
-            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
-                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
-                return
-            try:
-                if path.endswith(("/prepare", "/migrate")):
-                    from grobro.cloud_setup.endpoint_journal import prepare_cloud_endpoint, execute_cloud_endpoint
-                    username, password = payload.get("username"), payload.get("password")
-                    if not isinstance(username, str) or not isinstance(password, str) or not 1 <= len(username) <= 256 or not 1 <= len(password) <= 1024:
-                        raise ValueError("Invalid credentials")
-                    action = execute_cloud_endpoint if writing else prepare_cloud_endpoint
-                    result = action(username, password, serial, confirmed=True)
-                elif writing:
-                    from grobro.broker.status import local_recovery_execute
-                    result = local_recovery_execute(serial)
-                else:
-                    from grobro.broker.status import local_recovery_preflight
-                    result = local_recovery_preflight(serial)
-                self._send_json(result)
-            except (RuntimeError, ValueError, OSError, TypeError, KeyError):
-                self._send_json({"error": "Endpoint operation not confirmed", "write_status_unknown": writing}, HTTPStatus.CONFLICT)
-            finally:
-                _CLOUD_SETUP_LOCK.release()
-            return
-
-        if path.endswith("/api/cloud-setup/discover"):
-            if self.headers.get("X-GroBro-Setup") != "discover" or self.headers.get_content_type() != "application/json":
-                self._send_json({"error": "Invalid setup request"}, HTTPStatus.BAD_REQUEST)
-                return
-            username, password = payload.get("username"), payload.get("password")
-            if not isinstance(username, str) or not isinstance(password, str) or not 1 <= len(username) <= 256 or not 1 <= len(password) <= 1024:
-                self._send_json({"error": "Invalid credentials"}, HTTPStatus.BAD_REQUEST)
-                return
-            from grobro.cloud_setup.discovery import discover_account
-            from grobro.cloud_setup.endpoint import discover_broker_endpoint
-            from grobro.cloud_setup.portal import PortalError
-            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
-                self._send_json({"error": "Discovery already running"}, HTTPStatus.CONFLICT)
-                return
-            try:
-                read_endpoints = payload.get("read_endpoints") is True
-                broker = discover_broker_endpoint()
-                devices = discover_account(username, password, read_endpoints=read_endpoints)
-                if read_endpoints:
-                    from grobro.cloud_setup.migration import plan_migration
-                    for device in devices:
-                        device["migration"] = plan_migration(device, device.get("endpoint"), broker)
-                from grobro.cloud_setup.report import build_report
-                report = build_report(devices, broker, read_endpoints=read_endpoints)
-                self._send_json({"devices": devices, "broker": broker, "report": report})
-            except (PortalError, OSError, TypeError, ValueError):
-                self._send_json({"error": "Growatt discovery failed", "report": {"schema": 1, "discovery_success": False, "error": "discovery_failed", "writes_performed": False}}, HTTPStatus.BAD_GATEWAY)
-            finally:
-                _CLOUD_SETUP_LOCK.release()
-            return
-
         if path.endswith("/api/debug-clear"):
             if payload.get("confirm") is not True:
                 self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
@@ -2119,20 +1562,15 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
             return
 
         if path.endswith("/api/config"):
-            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
-                self._send_json({"error": "Broker setup already running"}, HTTPStatus.CONFLICT)
-                return
             try:
                 options = payload.get("options")
                 if not isinstance(options, dict):
                     raise SupervisorConfigError("Ungültige Optionen")
-                save_addon_options(options, allow_mode_transition=False)
+                save_addon_options(options)
                 self._send_json({"ok": True, "restart": True})
                 schedule_restart()
             except SupervisorConfigError as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
-            finally:
-                _CLOUD_SETUP_LOCK.release()
             return
 
         if path.endswith("/api/assignments"):
