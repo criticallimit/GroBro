@@ -14,7 +14,7 @@ from grobro.cloud_setup.endpoint import discover_broker_endpoint
 from grobro.cloud_setup.migration import plan_migration
 from grobro.cloud_setup.portal import portal_session, SERIAL
 
-_LOCK = threading.Lock()
+_LOCK = threading.RLock()
 
 
 def prepare_cloud_endpoint(username, password, serial, *, confirmed=False, directory=None):
@@ -109,3 +109,77 @@ def read_recovery_plan(serial, *, directory=None):
                 "target": {"host": str(address), "port": port},
                 "operations": [{"register": 17, "value": host}],
                 "write_allowed": False, "local_recovery_verified": False}
+
+
+def reserve_endpoint_attempt(serial, action, *, directory=None):
+    """Persist a one-shot intent before any network write, including crashes."""
+    if action not in {"migration", "recovery"}:
+        raise ValueError("Invalid endpoint operation")
+    with _LOCK:
+        plan = read_recovery_plan(serial, directory=directory)
+        root = Path(directory) if directory is not None else Path.cwd() / "cloud_migration"
+        path = root / (serial + "." + action + ".attempt")
+        # O_EXCL prevents duplicates across requests, restarts and processes.
+        fd = os.open(path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as file:
+                json.dump({"schema": 1, "serial": serial, "action": action,
+                           "created": int(time.time())}, file)
+                file.flush()
+                os.fsync(file.fileno())
+            dir_fd = os.open(root, os.O_RDONLY)
+            try:
+                os.fsync(dir_fd)
+            finally:
+                os.close(dir_fd)
+        except OSError:
+            # Leave the reservation in place: uncertain durability is not a
+            # reason to retry a potentially dispatched command.
+            raise
+        return plan
+
+
+def execute_cloud_endpoint(username, password, serial, *, confirmed=False, directory=None):
+    """Revalidate the immutable backup and account immediately before one write.
+
+    Physical device behavior is not yet validated. The operator must explicitly
+    confirm this experimental single-device operation. No automatic retries.
+    """
+    if confirmed is not True:
+        raise ValueError("Explicit experimental migration confirmation required")
+    with _LOCK:
+        saved = read_recovery_plan(serial, directory=directory)
+        root = Path(directory) if directory is not None else Path.cwd() / "cloud_migration"
+        if (root / (serial + ".migration.attempt")).exists() or (root / (serial + ".recovery.attempt")).exists():
+            raise ValueError("Endpoint operation already attempted; inspect the device manually")
+        broker = discover_broker_endpoint()
+        if broker.get("ready") is not True or {"host": broker.get("host"), "port": broker.get("port")} != saved["target"]:
+            raise ValueError("Prepared broker endpoint no longer available")
+        with portal_session(username, password) as portal:
+            devices = classify_devices(portal.list_devices(), known_local_serials())
+            matches = [d for d in devices if d["serial"] == serial and d["status"] == "candidate"]
+            if len(matches) != 1:
+                raise ValueError("Unique new supported logger required")
+            device = matches[0]
+            current = portal.read_endpoint(serial)
+            proposal = plan_migration(device, current, broker)
+            if (proposal.get("reason") != "live_validation_required"
+                    or proposal.get("previous") != saved["previous"]
+                    or proposal.get("target") != saved["target"]
+                    or device.get("family") != saved["family"]):
+                raise ValueError("Saved endpoint or device eligibility changed")
+            with (root / (serial + ".json")).open("r", encoding="utf-8") as file:
+                record = json.load(file)
+            if not record.get("firmware") or device.get("firmware") != record["firmware"]:
+                raise ValueError("Saved firmware identity missing or changed")
+            if discover_broker_endpoint() != broker:
+                raise ValueError("Broker configuration changed during migration")
+            reserve_endpoint_attempt(serial, "migration", directory=root)
+            accepted = False
+            try:
+                accepted = portal.write_lan_endpoint_once(serial, saved["target"]["host"], confirmed=True)
+            except (RuntimeError, ValueError, OSError):
+                pass
+            return {"stage": "awaiting_local_readback" if accepted else "dispatch_unconfirmed",
+                    "dispatch_accepted": accepted is True, "migration_verified": False,
+                    "write_attempted": True, "retry_allowed": False}
