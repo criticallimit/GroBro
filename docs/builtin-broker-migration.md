@@ -31,7 +31,7 @@ Keep the original broker installed and its data intact throughout verification. 
 Only after a successful verification and backup should the separate Mosquitto add-on be stopped. Check all MQTT-dependent services again before uninstalling it. No automatic uninstall or registry migration is performed by Better GroBro.
 
 
-## Requirements for reversible broker selection and scoped cleanup (planned)
+## Reversible broker selection and scoped cleanup
 
 AUTO is an onboarding recommendation, not a permanent lock. Both broker choices
 remain individually selectable after installation. Changing a device listener
@@ -73,5 +73,8 @@ ownership check and must not be replayed as control commands. In shared broker
 mode, retained HA discovery and state topics in the active target broker must
 remain untouched even when the Growatt source broker changes.
 
-This section is a design constraint; automatic migration, bridge and deletion
-are not implemented yet.
+The release implements the backup, migration preparation, live checks and cleanup preview. Automatic retained-message deletion on unmanaged brokers is deliberately disabled because topic-specific bridge isolation and publisher quiescence cannot be verified through MQTT alone. No automatic bridge is configured.
+
+## Experimental Growatt device migration
+
+In the existing Growatt Cloud Ingress page, discover devices with your own Growatt account, select the exact logger serial, and save the original endpoint. The built-in device listener must be running with a mapped host port matching the original device port. For eligible new NOAH/NEXA loggers only, a separate explicit confirmation permits one R17 write. Do not use this function unless manual endpoint recovery is available. Verify the local R17/R18 readback after connection. The recovery button attempts one R17 write of the saved original address after local readback. Neither a cloud acknowledgement nor packet acceptance proves successful migration or recovery. A persistent attempt marker blocks automatic repeats, including after restarts. Firmware behavior and the real portal response still require hardware validation. No separate add-on is needed.
