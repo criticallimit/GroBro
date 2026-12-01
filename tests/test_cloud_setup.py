@@ -264,3 +264,31 @@ def test_diagnostic_report_preserves_read_failure():
     assert not report["devices"][0]["endpoint_read"]
     assert report["devices"][0]["inverter_lookup_failed"]
     assert report["broker"]["reason"] == "port_not_published"
+
+
+@pytest.mark.parametrize("host,serial,confirmed", [
+    ("8.8.8.8", "0PVP123456", True),
+    ("mqtt.growatt.com", "0PVP123456", True),
+    ("192.168.1.10", "UNOWNED123", True),
+    ("192.168.1.10", "0PVP123456", False),
+])
+def test_portal_endpoint_write_rejects_untrusted_inputs(host, serial, confirmed):
+    portal = GrowattPortal()
+    portal._authenticated = True
+    portal._owned = {"0PVP123456"}
+    portal._request = Mock()
+    with pytest.raises(PortalError):
+        portal.write_lan_endpoint_once(serial, host, confirmed=confirmed)
+    portal._request.assert_not_called()
+
+
+def test_portal_endpoint_write_protocol():
+    portal = GrowattPortal()
+    portal._authenticated = True
+    portal._owned = {"0PVP123456"}
+    portal._request = Mock(return_value={"success": "ok"})
+    assert portal.write_lan_endpoint_once("0PVP123456", "192.168.1.10", confirmed=True)
+    portal._request.assert_called_once_with("/ftp.do", {
+        "action": "setDatalogParam", "dataLogSn": "0PVP123456",
+        "paramType": 0, "param_1": 17, "param_2": "192.168.1.10",
+    })
