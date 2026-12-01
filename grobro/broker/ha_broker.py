@@ -1,6 +1,9 @@
 """Managed optional HA MQTT broker, independent of Growatt TLS transport."""
 from contextlib import contextmanager
 import os
+import base64
+import hashlib
+import secrets
 from pathlib import Path
 import socket
 import subprocess
@@ -33,16 +36,15 @@ def managed_ha_broker(*, host="0.0.0.0", port=1883):
     directory.chmod(0o700)
     password_file = directory / "passwords"
     config_file = directory / "mosquitto.conf"
-    # Hash the password using the bundled Mosquitto utility.
+    # Mosquitto's $7$ format: PBKDF2-HMAC-SHA512, 101 iterations.
+    # Generate the hash directly; never store the cleartext password or pass it
+    # on the command line. In particular, preserve spaces and colons.
+    salt = secrets.token_bytes(12)
+    digest = hashlib.pbkdf2_hmac("sha512", password.encode("utf-8"), salt, 101)
+    encoded = "$7$101$" + base64.b64encode(salt).decode("ascii") + "$" + base64.b64encode(digest).decode("ascii")
     fd = os.open(password_file, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
     with os.fdopen(fd, "w") as stream:
-        stream.write(f"{username}:{password}\n")
-    try:
-        subprocess.run(["mosquitto_passwd", "-U", str(password_file)], check=True,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
-    except BaseException:
-        password_file.unlink(missing_ok=True)
-        raise
+        stream.write(f"{username}:{encoded}\n")
     config_file.write_text(
         f"listener {port} {host}\n"
         "allow_anonymous false\n"
