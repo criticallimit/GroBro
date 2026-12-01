@@ -15,3 +15,13 @@ def clean_serial(raw: bytes | str) -> str:
     if isinstance(raw, bytes):
         raw = raw.decode("ascii", errors="ignore")
     return _NOT_SERIAL.sub("", raw)
+
+
+def required_device_allowlist(value: str) -> set[str]:
+    """Fail closed for the production built-in broker; no wildcard enrollment."""
+    if not isinstance(value, str):
+        raise ValueError("Explicit device serial allowlist required")
+    entries = [part.strip().upper() for part in value.split(",") if part.strip()]
+    if not entries or len(entries) > 64 or any(not re.fullmatch(r"[A-Z0-9]{6,40}", s) for s in entries):
+        raise ValueError("Explicit valid device serial allowlist required")
+    return set(entries)
