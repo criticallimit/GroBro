@@ -20,3 +20,29 @@ def prepare_local_recovery(source, serial, *, confirmed=False, directory=None):
         "writes_performed": False,
         "recovery_verified": False,
     }
+
+
+def evaluate_recovery_result(plan, *, dispatch_accepted, original_endpoint_observation=None):
+    """Classify a recovery attempt without issuing writes.
+
+    A future firmware-validated executor must independently observe a new
+    connection to the original broker and obtain fresh R17/R18 readback.
+    The local transport accepting a packet, an ACK, or a disconnect alone
+    cannot establish success. Never retry a potentially accepted write.
+    """
+    if dispatch_accepted is not True:
+        return {"stage": "dispatch_unconfirmed", "recovery_verified": False,
+                "retry_allowed": False, "write_allowed": False}
+    evidence = original_endpoint_observation
+    if not isinstance(evidence, dict):
+        return {"stage": "awaiting_original_endpoint", "recovery_verified": False,
+                "retry_allowed": False, "write_allowed": False}
+    if (evidence.get("serial") != plan["serial"]
+            or evidence.get("fresh_connection") is not True
+            or evidence.get("fresh_readback") is not True
+            or evidence.get("endpoint") != plan["previous"]):
+        return {"stage": "original_endpoint_unconfirmed", "recovery_verified": False,
+                "retry_allowed": False, "write_allowed": False}
+    return {"stage": "matching_recovery_evidence", "recovery_verified": False,
+            "retry_allowed": False, "write_allowed": False,
+            "reason": "independent_runtime_verification_required"}
