@@ -257,3 +257,27 @@ def preview_migration_cleanup(old_config, new_config, *, base_topic, directory=N
         journal["cleanup_preview"] = preview
         _write(root, journal)
         return preview
+
+
+def check_shared_mqtt_dependencies(old_config, new_config, *, base_topic, directory=None):
+    """Refuse target migration when other registered MQTT entities depend on HA.
+
+    An empty result is not proof of no other clients or bridges. This is a
+    necessary safety check, not an isolation certificate. Disabled entries are
+    included because their owners may enable them after the transition.
+    """
+    with _LOCK:
+        root = _root(directory)
+        validate_prepared_transition(old_config, new_config, base_topic=base_topic, directory=root)
+        journal = _read(root / "pending.json", _MAX_JOURNAL)
+        before = journal["entities_before"]
+        registry = read_entity_registry()
+        if not isinstance(registry, list) or any(not isinstance(row, dict) for row in registry):
+            raise ValueError("Invalid entity registry")
+        current = capture_entities(registry, before)
+        if current != before:
+            raise ValueError("Original MQTT entity identity changed")
+        others = [row for row in registry if row.get("platform") == "mqtt"
+                  and row.get("unique_id") not in before]
+        return {"other_mqtt_entity_count": len(others), "shared_mqtt_detected": bool(others),
+                "isolation_verified": False}
