@@ -506,6 +506,8 @@ _INDEX_HTML = r"""<!doctype html>
     </div>
     <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
+      <div class="actions"><button id="source-activate" type="button" class="secondary">Internen Growatt-Broker aktivieren</button><button id="source-rollback" type="button" class="secondary">Externen Growatt-Broker wiederherstellen</button></div>
+      <div id="source-transition-result" class="status" hidden role="status"></div>
       <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
         <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
@@ -1145,6 +1147,30 @@ document.getElementById("migration-verify").addEventListener("click",()=>migrati
 document.getElementById("migration-activate").addEventListener("click",()=>migrationAction("activate"));
 document.getElementById("migration-rollback").addEventListener("click",()=>migrationAction("rollback"));
 document.getElementById("migration-preview").addEventListener("click",()=>migrationAction("preview"));
+const sourceTransitionLabels={
+ "source-activate":{de:"Internen Growatt-Broker aktivieren",en:"Activate internal Growatt broker",fr:"Activer le broker Growatt interne",es:"Activar broker Growatt interno",nl:"Interne Growatt-broker activeren"},
+ "source-rollback":{de:"Externen Growatt-Broker wiederherstellen",en:"Restore external Growatt broker",fr:"Restaurer le broker Growatt externe",es:"Restaurar broker Growatt externo",nl:"Externe Growatt-broker herstellen"}
+};
+document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",()=>{
+ for(const [id,labels] of Object.entries(sourceTransitionLabels))document.getElementById(id).textContent=l(labels);
+});
+async function sourceTransition(action){
+ const activate=action==="activate";
+ const question=activate?l({de:"Nur den Growatt-Broker umstellen und Better GroBro neu starten? Die Growatt-Geräte müssen anschließend auf die neue Adresse umgestellt werden. HA-MQTT bleibt unverändert.",en:"Switch only the Growatt broker and restart Better GroBro? Devices must then be redirected to the new address. HA MQTT stays unchanged.",fr:"Changer uniquement le broker Growatt et redémarrer ? Les appareils doivent ensuite être redirigés. MQTT HA reste inchangé.",es:"¿Cambiar solo el broker Growatt y reiniciar? Después hay que redirigir los dispositivos. MQTT HA no cambia.",nl:"Alleen de Growatt-broker wijzigen en herstarten? Apparaten moeten daarna naar het nieuwe adres. HA MQTT blijft ongewijzigd."}):l({de:"Externen Growatt-Broker wiederherstellen und neu starten? Geräte-Endpunkte müssen separat zurückgestellt werden.",en:"Restore external Growatt broker and restart? Device endpoints must be restored separately.",fr:"Restaurer le broker Growatt externe et redémarrer ? Restaurer séparément les adresses des appareils.",es:"¿Restaurar broker Growatt externo y reiniciar? Restaurar por separado las direcciones de los dispositivos.",nl:"Externe Growatt-broker herstellen en herstarten? Apparaatadressen apart herstellen."});
+ if(!window.confirm(question))return;
+ const buttons=["source-activate","source-rollback"].map(id=>document.getElementById(id));
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  const response=await fetch(apiUrl("api/source-transition/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
+  if(!response.ok)throw new Error("blocked");
+  const result=await response.json();
+  if(!result.restart_required)throw new Error("not_saved");
+  showMessage("source-transition-result",l({de:"Quellbroker gespeichert. Better GroBro startet neu. Geräte-Endpunkte unverändert.",en:"Source broker saved. Better GroBro is restarting. Device endpoints unchanged.",fr:"Broker source enregistré. Redémarrage. Adresses des appareils inchangées.",es:"Broker de origen guardado. Reiniciando. Direcciones de dispositivos sin cambios.",nl:"Bronbroker opgeslagen. Herstart. Apparaatadressen ongewijzigd."}));
+ }catch(_error){showMessage("source-transition-result",l({de:"Wechsel blockiert. Gespeicherte Einstellungen, Portfreigabe und Broker-Verbindung prüfen.",en:"Switch blocked. Check saved settings, port mapping and broker connection.",fr:"Changement bloqué. Vérifier les réglages, le port et la connexion.",es:"Cambio bloqueado. Comprobar ajustes, puerto y conexión.",nl:"Wissel geblokkeerd. Controleer instellingen, poort en verbinding."}),"error");}
+ finally{buttons.forEach(b=>b.disabled=false);}
+}
+document.getElementById("source-activate").addEventListener("click",()=>sourceTransition("activate"));
+document.getElementById("source-rollback").addEventListener("click",()=>sourceTransition("rollback"));
 function updateBrokerFields(){
   const groups=[
     ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
@@ -1836,6 +1862,26 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/")
         payload = self._read_json_body()
         if payload is None:
+            return
+
+        if path.endswith(("/api/source-transition/activate", "/api/source-transition/rollback")):
+            if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
+                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
+                return
+            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
+                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
+                return
+            try:
+                from grobro.broker.source_transition import activate_device_broker, restore_external_device_broker
+                action = activate_device_broker if path.endswith("/activate") else restore_external_device_broker
+                result = action(confirmed=True)
+                self._send_json(result)
+                if result.get("restart_required"):
+                    schedule_restart()
+            except (RuntimeError, ValueError, OSError, TypeError, KeyError):
+                self._send_json({"error": "Source transition not confirmed"}, HTTPStatus.CONFLICT)
+            finally:
+                _CLOUD_SETUP_LOCK.release()
             return
 
         if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify", "/api/broker-migration/activate", "/api/broker-migration/rollback", "/api/broker-migration/preview")):
