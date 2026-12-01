@@ -14,6 +14,7 @@ import uuid
 from grobro.broker.entity_continuity import capture_entities, compare_entities
 from grobro.ha.registry_reader import read_entity_registry, read_entity_states
 from grobro.broker.ha_route_probe import compare_ha_publish_routes
+from grobro.broker.telemetry_probe import observe_live_telemetry
 from grobro.broker.retain_backup import endpoint_identity, save_backup, validate_backup
 from grobro.broker.retain_snapshot import collect_retained, exact_topics
 
@@ -112,6 +113,7 @@ def migration_status(*, directory=None):
                 "route_observed": journal.get("route_observed") is True,
                 "entity_count": len(journal.get("entities_before", {})),
                 "entity_check": journal.get("entity_check"),
+                "telemetry_check": journal.get("telemetry_check"),
                 "cleanup_allowed": False}
 
 
@@ -133,6 +135,7 @@ def verify_migration_route(old_config, new_config, *, directory=None):
         journal["stage"] = "prepared"
         journal["route_observed"] = False
         journal.pop("entity_check", None)
+        journal.pop("telemetry_check", None)
         _write(root, journal)
         result = compare_ha_publish_routes(old_config, new_config)
         if result.get("route_verified") is True:
@@ -166,3 +169,25 @@ def validate_prepared_transition(old_config, new_config, *, base_topic, director
         if len(retained) != journal["observed_count"]:
             raise ValueError("Backup count changed")
         return {"prepared": True, "cleanup_allowed": False}
+
+
+def verify_migration_telemetry(old_config, new_config, *, base_topic, directory=None):
+    """Observe new device traffic only after repeating route and entity checks."""
+    with _LOCK:
+        root = _root(directory)
+        validate_prepared_transition(old_config, new_config, base_topic=base_topic, directory=root)
+        status = verify_migration_route(old_config, new_config, directory=root)
+        entities = status.get("entity_check") or {}
+        if status["stage"] != "route_observed" or entities.get("identity_preserved") is not True:
+            return {**status, "reason": "route_or_entity_identity_unverified"}
+        journal = _read(root / "pending.json", _MAX_JOURNAL)
+        evidence = observe_live_telemetry(new_config, base_topic=base_topic,
+                                          serials=journal["serials"])
+        journal["telemetry_check"] = {
+            "verified": evidence.get("verified") is True,
+            "observed_count": evidence["observed_count"],
+            "expected_count": evidence["expected_count"],
+            "reason": evidence["reason"],
+        }
+        _write(root, journal)
+        return migration_status(directory=root)
