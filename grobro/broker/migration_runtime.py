@@ -116,6 +116,7 @@ def migration_status(*, directory=None):
                 "entity_check": journal.get("entity_check"),
                 "telemetry_check": journal.get("telemetry_check"),
                 "readback_check": journal.get("readback_check"),
+                "cleanup_preview": journal.get("cleanup_preview"),
                 "cleanup_allowed": False}
 
 
@@ -139,6 +140,7 @@ def verify_migration_route(old_config, new_config, *, directory=None):
         journal.pop("entity_check", None)
         journal.pop("telemetry_check", None)
         journal.pop("readback_check", None)
+        journal.pop("cleanup_preview", None)
         _write(root, journal)
         result = compare_ha_publish_routes(old_config, new_config)
         if result.get("route_verified") is True:
@@ -198,3 +200,55 @@ def verify_migration_telemetry(old_config, new_config, *, base_topic, directory=
                 new_config, base_topic=base_topic, serials=journal["serials"])
             _write(root, journal)
         return migration_status(directory=root)
+
+
+def preview_migration_cleanup(old_config, new_config, *, base_topic, directory=None):
+    """Compare exact backed-up topics without modifying either broker.
+
+    A route probe does not establish topic-specific bridge isolation. This
+    preview never grants permission to publish retained deletion messages.
+    """
+    with _LOCK:
+        root = _root(directory)
+        validate_prepared_transition(old_config, new_config, base_topic=base_topic, directory=root)
+        journal = _read(root / "pending.json", _MAX_JOURNAL)
+        journal.pop("cleanup_preview", None)
+        _write(root, journal)
+        if journal.get("stage") != "route_observed" or journal.get("route_observed") is not True:
+            raise ValueError("New MQTT route not previously observed")
+        if (journal.get("entity_check") or {}).get("identity_preserved") is not True:
+            raise ValueError("Entity identity not verified")
+        if (journal.get("telemetry_check") or {}).get("verified") is not True:
+            raise ValueError("Live telemetry not verified")
+        if (journal.get("readback_check") or {}).get("readback_observed") is not True:
+            raise ValueError("Register readback not observed")
+        # Repeat route observation without invalidating the journal's historical
+        # diagnostic results. No stored result is treated as deletion authority.
+        if compare_ha_publish_routes(old_config, new_config).get("route_verified") is not True:
+            raise ValueError("Current MQTT route not verified")
+        entities = compare_entities(journal["entities_before"], read_entity_registry(), read_entity_states())
+        if not entities["identity_preserved"]:
+            raise ValueError("Entity identity changed")
+        retained = validate_backup(_read(root / journal["backup"], _MAX_BACKUP), old_config,
+                                   base_topic=base_topic, known_serials=journal["serials"],
+                                   published_topics=journal["manifest"])
+        old = collect_retained(old_config, retained)
+        new = collect_retained(new_config, retained)
+        if old.get("subscription_confirmed") is not True or new.get("subscription_confirmed") is not True:
+            raise RuntimeError("Cleanup preview subscription not confirmed")
+        old_values, new_values = old["retained"], new["retained"]
+        # Exact byte equality is deliberately conservative; changed messages
+        # need a fresh ownership assessment, not an automatic deletion.
+        matching = {topic for topic, value in retained.items() if old_values.get(topic) == value}
+        changed = {topic for topic, value in retained.items() if topic in old_values and old_values[topic] != value}
+        missing_new = {topic for topic in matching if new_values.get(topic) != retained[topic]}
+        preview = {"matching_count": len(matching), "changed_count": len(changed),
+                   "not_observed_count": len(set(retained) - set(old_values)),
+                   "new_not_matching_count": len(missing_new),
+                   "entity_unavailable_count": entities["unavailable_count"],
+                   "cleanup_allowed": False,
+                   "reason": "bridge_isolation_and_quiescence_unverified",
+                   "checked_at": int(time.time())}
+        journal["cleanup_preview"] = preview
+        _write(root, journal)
+        return preview
