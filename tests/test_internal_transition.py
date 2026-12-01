@@ -95,3 +95,48 @@ def test_shared_broker_never_switches(env, monkeypatch):
         transition.change_internal_transition(target="builtin", confirmed=True, directory=directory)
     save.assert_not_called()
     probe.assert_not_called()
+
+
+def test_single_action_prepares_then_switches(env, monkeypatch):
+    _, _, _, _, _, directory = env
+    prepare = Mock()
+    change = Mock(return_value={"mode": "builtin", "restart_required": True})
+    monkeypatch.setattr(transition, "prepare_internal_transition", prepare)
+    monkeypatch.setattr(transition, "change_internal_transition", change)
+    result = transition.switch_ha_broker(target="builtin", confirmed=True, directory=directory)
+    prepare.assert_called_once_with(confirmed=True, directory=directory)
+    change.assert_called_once_with(target="builtin", confirmed=True, directory=directory)
+    assert result["restart_required"] is True
+
+
+def test_single_action_does_not_change_same_mode(env, monkeypatch):
+    _, _, _, _, _, directory = env
+    prepare = Mock()
+    change = Mock()
+    monkeypatch.setattr(transition, "prepare_internal_transition", prepare)
+    monkeypatch.setattr(transition, "change_internal_transition", change)
+    result = transition.switch_ha_broker(target="external", confirmed=True, directory=directory)
+    assert result["restart_required"] is False
+    prepare.assert_not_called()
+    change.assert_not_called()
+
+
+def test_single_action_keeps_shared_device_guard(env, monkeypatch):
+    _, _, _, _, save, directory = env
+    monkeypatch.setattr(transition, "prepare_internal_transition", Mock())
+    monkeypatch.setattr(transition, "check_shared_mqtt_dependencies", Mock(return_value={"shared_mqtt_detected": True}))
+    with pytest.raises(ValueError, match="Other MQTT entities"):
+        transition.switch_ha_broker(target="builtin", confirmed=True, directory=directory)
+    save.assert_not_called()
+
+
+def test_single_action_can_restore_external(env, monkeypatch):
+    options, state, _, _, save, directory = env
+    options["HA_BROKER"] = "builtin"
+    state["target_mode"] = "builtin"
+    prepare = Mock()
+    monkeypatch.setattr(transition, "prepare_internal_transition", prepare)
+    result = transition.switch_ha_broker(target="external", confirmed=True, directory=directory)
+    assert result["restart_required"]
+    prepare.assert_not_called()
+    save.assert_called_once_with({"HA_BROKER": "external"})

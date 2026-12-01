@@ -17,7 +17,7 @@ OLD_SCHEMA = ["SOURCE_MQTT_HOST: str","SOURCE_MQTT_PORT: int","SOURCE_MQTT_TLS: 
 def test_upgrade_keeps_addon_identity_and_legacy_schema():
     config = (ROOT / "config.yaml").read_text()
     assert 'slug: "grobro_register_debug"' in config
-    assert 'version: "3.4.0"' in config
+    assert 'version: "3.4.1"' in config
     options, schema = config.split("\noptions:\n", 1)[1].split("\nschema:\n", 1)
     assert set(OLD_OPTIONS) <= {line.strip() for line in options.splitlines()}
     assert set(OLD_SCHEMA) <= {line.strip() for line in schema.splitlines()}
@@ -47,7 +47,7 @@ def test_legacy_options_and_battery_assignments_survive_upgrade(tmp_path, monkey
         monkeypatch.delenv(key, raising=False)
     for key, value in options.items():
         monkeypatch.setenv(key, str(value))
-    with patch.object(supervisor_config, "_addon_info", return_value={"options": options, "version": "3.4.0"}), patch.object(supervisor_config, "get_home_assistant_language", return_value="de"), patch.object(supervisor_config, "_supervisor_request") as request:
+    with patch.object(supervisor_config, "_addon_info", return_value={"options": options, "version": "3.4.1"}), patch.object(supervisor_config, "get_home_assistant_language", return_value="de"), patch.object(supervisor_config, "_supervisor_request") as request:
         effective = supervisor_config.get_addon_options()["options"]
         assert effective["DEVICE_BROKER"] == effective["HA_BROKER"] == "external"
         assert all(effective[key] == value for key, value in options.items())

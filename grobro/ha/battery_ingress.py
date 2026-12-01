@@ -499,18 +499,18 @@ _INDEX_HTML = r"""<!doctype html>
     <div class="card">
       <h2 id="broker-auto-title">Automatische Broker-Auswahl</h2>
       <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
-      <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary">Internen Broker anmelden</button></div>
+      <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" hidden disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary" hidden disabled>Internen Broker anmelden</button></div>
       <div id="broker-auto-result" class="status" hidden role="status"></div>
-      <div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button><button id="migration-prepare" type="button" class="secondary">Migration vorbereiten</button><button id="migration-verify" type="button" class="secondary">Migration überprüfen</button><button id="migration-activate" type="button" class="secondary">Internen Broker aktivieren</button><button id="migration-rollback" type="button" class="secondary">Zum externen Broker zurück</button><button id="migration-preview" type="button" class="secondary">Bereinigung prüfen</button></div>
-      <div id="migration-status-result" class="status" hidden role="status"></div>
+      <details id="broker-advanced"><summary id="broker-advanced-label">Erweiterter HA-Broker-Wechsel</summary><div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button><button id="migration-prepare" type="button" class="secondary">Migration vorbereiten</button><button id="migration-verify" type="button" class="secondary">Migration überprüfen</button><button id="migration-activate" type="button" class="secondary">Internen Broker aktivieren</button><button id="migration-rollback" type="button" class="secondary">Zum externen Broker zurück</button><button id="migration-preview" type="button" class="secondary">Bereinigung prüfen</button></div>
+      <div id="migration-status-result" class="status" hidden role="status"></div></details>
     </div>
     <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
-      <div class="actions"><button id="source-activate" type="button" class="secondary">Internen Growatt-Broker aktivieren</button><button id="source-rollback" type="button" class="secondary">Externen Growatt-Broker wiederherstellen</button></div>
+      <div class="actions" hidden><button id="source-activate" type="button" class="secondary" hidden>Internen Growatt-Broker aktivieren</button><button id="source-rollback" type="button" class="secondary" hidden>Externen Growatt-Broker wiederherstellen</button></div>
       <div id="source-transition-result" class="status" hidden role="status"></div>
       <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
-        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER" disabled><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
         <p id="device-broker-help" class="field full help" hidden></p>
         <div class="field"><label for="cfg-DEVICE_BROKER_ALLOW">Erlaubte Seriennummern</label><input id="cfg-DEVICE_BROKER_ALLOW" type="text"></div>
         <div class="field"><label for="cfg-DEVICE_BROKER_CERT">TLS-Zertifikat</label><input id="cfg-DEVICE_BROKER_CERT" type="text"></div>
@@ -526,7 +526,7 @@ _INDEX_HTML = r"""<!doctype html>
       <h2>Home Assistant / Ziel-MQTT</h2>
       <div class="cloud-leds" role="status"><span><i id="target-broker-led" class="cloud-led"></i><b id="target-broker-status">–</b></span></div>
       <div class="grid">
-        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER" disabled><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
         <p id="ha-broker-help" class="field full help" hidden></p>
         <div class="field"><label for="cfg-HA_BROKER_USER">Interner Benutzername</label><input id="cfg-HA_BROKER_USER" type="text"></div>
         <div class="field"><label for="cfg-HA_BROKER_PASS">Internes Passwort</label><input id="cfg-HA_BROKER_PASS" type="password"></div>
@@ -1044,6 +1044,7 @@ document.getElementById("battery-save").addEventListener("click",async()=>{
 });
 
 const autoBrokerLabels={
+ "broker-advanced-label":{de:"Erweiterter HA-Broker-Wechsel",en:"Advanced HA broker migration",fr:"Migration avancée du broker HA",es:"Migración avanzada del broker HA",nl:"Geavanceerde HA-brokermigratie"},
  "broker-auto-title":{de:"Automatische Broker-Auswahl",en:"Automatic broker selection",fr:"Sélection automatique du broker",es:"Selección automática del broker",nl:"Automatische brokerkeuze"},
  "broker-auto-help":{de:"Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.",en:"Check existing MQTT services. No settings are changed automatically.",fr:"Vérifier les services MQTT existants. Aucun réglage modifié automatiquement.",es:"Comprobar servicios MQTT existentes. No se modifican ajustes automáticamente.",nl:"Bestaande MQTT-diensten controleren. Geen automatische wijzigingen."},
  "broker-auto-apply":{de:"Empfehlung übernehmen",en:"Apply recommendation",fr:"Appliquer la recommandation",es:"Aplicar recomendación",nl:"Advies toepassen"},
@@ -1052,23 +1053,29 @@ const autoBrokerLabels={
 };
 function translateAutoBroker(){for(const [id,labels] of Object.entries(autoBrokerLabels))document.getElementById(id).textContent=l(labels);}
 document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",translateAutoBroker);
-document.getElementById("broker-auto-check").addEventListener("click",async()=>{
+async function checkBrokerSetup(){
  const button=document.getElementById("broker-auto-check");button.disabled=true;
  document.getElementById("broker-auto-apply").disabled=true;
  try{
   const response=await fetch(apiUrl("api/broker-auto"),{cache:"no-store"});
   if(!response.ok)throw new Error("broker_check_failed");
   const decision=await response.json();
-  document.getElementById("broker-auto-apply").disabled=!["no_existing_mqtt","registered_service"].includes(decision.reason);
+  const apply=document.getElementById("broker-auto-apply"),register=document.getElementById("broker-auto-register");
+  apply.hidden=decision.can_apply!==true;apply.disabled=apply.hidden;
+  register.hidden=decision.can_register!==true;register.disabled=register.hidden;
   const labels={
     external:{de:"Externer Broker empfohlen – bestehende Verbindung beibehalten bzw. prüfen.",en:"External broker recommended – keep or verify existing connection.",fr:"Broker externe recommandé – conserver ou vérifier la connexion.",es:"Broker externo recomendado – conservar o verificar conexión.",nl:"Externe broker aanbevolen – bestaande verbinding behouden of controleren."},
     builtin:{de:"Interner Broker empfohlen – keine bestehende MQTT-Integration erkannt.",en:"Internal broker recommended – no existing MQTT integration detected.",fr:"Broker interne recommandé – aucune intégration MQTT existante détectée.",es:"Broker interno recomendado – no se detectó integración MQTT.",nl:"Interne broker aanbevolen – geen bestaande MQTT-integratie gevonden."},
     unchanged:{de:"Bestehende Einstellungen beibehalten – automatische Auswahl nicht sicher möglich.",en:"Keep existing settings – automatic selection not safe.",fr:"Conserver les réglages – sélection automatique non sûre.",es:"Conservar ajustes – selección automática no segura.",nl:"Instellingen behouden – automatische keuze niet veilig."}
   };
-  showMessage("broker-auto-result",l(labels[decision.mode]||labels.unchanged));
+  const active=decision.reason==="existing_connection_active";
+  const activeText=decision.mode==="external"?l({de:"Vorhandener externer MQTT-Broker verbunden. Keine Umstellung erforderlich.",en:"Existing external MQTT broker connected. No change required.",fr:"Broker MQTT externe connecté. Aucun changement requis.",es:"Broker MQTT externo conectado. No requiere cambios.",nl:"Bestaande externe MQTT-broker verbonden. Geen wijziging nodig."}):l({de:"Interner HA-Broker verbunden.",en:"Internal HA broker connected.",fr:"Broker HA interne connecté.",es:"Broker HA interno conectado.",nl:"Interne HA-broker verbonden."});
+  showMessage("broker-auto-result",active?activeText:l(labels[decision.mode]||labels.unchanged));
  }catch(_error){showMessage("broker-auto-result",l({de:"Broker-Prüfung fehlgeschlagen.",en:"Broker check failed.",fr:"Échec de la vérification.",es:"Error de comprobación.",nl:"Brokercontrole mislukt."}),"error");}
  finally{button.disabled=false;}
-});
+}
+document.getElementById("broker-auto-check").addEventListener("click",checkBrokerSetup);
+document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",checkBrokerSetup);
 async function brokerSetupAction(action){
  const apply=action==="apply";
  const question=apply?l({de:"Empfehlung nur für eine Neuinstallation übernehmen und Better GroBro neu starten?",en:"Apply recommendation for a new installation only and restart Better GroBro?",fr:"Appliquer la recommandation uniquement pour une nouvelle installation et redémarrer Better GroBro ?",es:"¿Aplicar recomendación solo para una instalación nueva y reiniciar Better GroBro?",nl:"Advies alleen voor een nieuwe installatie toepassen en Better GroBro herstarten?"}):l({de:"Den laufenden internen MQTT-Broker bei Home Assistant anmelden?",en:"Register the running internal MQTT broker with Home Assistant?",fr:"Enregistrer le broker MQTT interne actif auprès de Home Assistant ?",es:"¿Registrar el broker MQTT interno activo en Home Assistant?",nl:"De actieve interne MQTT-broker bij Home Assistant registreren?"});
@@ -1191,7 +1198,8 @@ function updateBrokerFields(){
       }
     }
     const note=document.getElementById(helpId);
-    note.hidden=!builtin;note.textContent=help;
+    note.hidden=mode==="HA_BROKER"&&!builtin;
+    note.textContent=mode==="DEVICE_BROKER"&&!builtin?l({de:"Optional: Seriennummern kommagetrennt eintragen, speichern und unter Add-on → Netzwerk einen freien Host-Port für 7006/tcp zuweisen. Erst danach den internen Growatt-Broker aktivieren.",en:"Optional: enter comma-separated serial numbers, save, and assign a free host port for 7006/tcp in the add-on Network settings. Then activate the internal Growatt broker.",fr:"Facultatif : saisir les numéros de série séparés par des virgules, enregistrer et attribuer un port hôte libre à 7006/tcp dans Réseau. Activer ensuite le broker Growatt interne.",es:"Opcional: introducir números de serie separados por comas, guardar y asignar un puerto libre a 7006/tcp en Red. Después activar el broker Growatt interno.",nl:"Optioneel: serienummers met komma’s invoeren, opslaan en een vrije hostpoort voor 7006/tcp in Netwerk instellen. Daarna de interne Growatt-broker activeren."}):help;
   }
 }
 for(const key of ["DEVICE_BROKER","HA_BROKER"]){
@@ -1227,6 +1235,7 @@ function renderBrokerStatus(state){
     document.getElementById(side+"-broker-led").className="cloud-led"+(connected===true?" ok":connected===false?" off":"");
     document.getElementById(side+"-broker-status").textContent=(mode==="builtin"?words.internal+" · ":mode==="external"?words.external+" · ":"")+status;
   }
+
   const count=document.getElementById("source-broker-count");
   count.hidden=!(state?.source_mode==="builtin"&&state.source_connected===true&&Number.isInteger(state.connected_devices));
   count.textContent=count.hidden?"":l({de:"Verbundene Geräte",en:"Connected devices",fr:"Appareils connectés",es:"Dispositivos conectados",nl:"Verbonden apparaten"})+": "+state.connected_devices;
@@ -1274,8 +1283,41 @@ async function loadConfig(){
   const stateDot=document.getElementById("overview-status-dot");
   stateDot.classList.toggle("ok",String(out.state||"").toLowerCase().includes("started")||String(out.state||"").toLowerCase().includes("running"));
 }
+function brokerFailureMessage(reason){
+ const messages={
+ shared_mqtt:{de:"Andere MQTT-Entitäten verwenden den externen Broker. Diese müssen vor dem HA-Broker-Wechsel migriert werden.",en:"Other MQTT entities use the external broker. Migrate them before switching the HA broker.",fr:"D’autres entités MQTT utilisent le broker externe. Migrez-les avant le changement.",es:"Otras entidades MQTT usan el broker externo. Migrarlas antes del cambio.",nl:"Andere MQTT-entiteiten gebruiken de externe broker. Migreer deze vóór de wissel."},
+ port_required:{de:"Unter Add-on → Netzwerk zuerst einen freien Host-Port für 7006/tcp einstellen.",en:"First map a free host port for 7006/tcp in the add-on Network settings.",fr:"Attribuez d’abord un port hôte libre à 7006/tcp.",es:"Asigne primero un puerto libre a 7006/tcp.",nl:"Stel eerst een vrije hostpoort voor 7006/tcp in."},
+ serials_required:{de:"Zuerst gültige Seriennummern kommagetrennt eintragen und speichern.",en:"Enter valid comma-separated serial numbers and save first.",fr:"Saisissez et enregistrez d’abord les numéros de série.",es:"Introduzca y guarde primero los números de serie.",nl:"Voer eerst geldige serienummers in en sla op."},
+ ha_route_unverified:{de:"Der bisherige MQTT-Kommunikationsweg von Home Assistant konnte nicht bestätigt werden.",en:"The existing Home Assistant MQTT route could not be verified.",fr:"La connexion MQTT actuelle de Home Assistant n’a pas pu être confirmée.",es:"No se pudo verificar la conexión MQTT actual de Home Assistant.",nl:"De bestaande MQTT-verbinding van Home Assistant kon niet worden bevestigd."},
+ discovery_missing:{de:"Keine bestätigten Better-GroBro-Discovery-Einträge auf dem bisherigen Broker gefunden.",en:"No verified Better GroBro discovery entries found on the existing broker.",fr:"Aucune entrée discovery Better GroBro confirmée.",es:"No se encontraron entradas discovery Better GroBro verificadas.",nl:"Geen bevestigde Better GroBro-discovery-items gevonden."},
+ registry_incomplete:{de:"Die vorhandenen MQTT-Entitäten konnten nicht vollständig bestätigt werden.",en:"Existing MQTT entities could not all be verified.",fr:"Toutes les entités MQTT n’ont pas pu être confirmées.",es:"No se pudieron verificar todas las entidades MQTT.",nl:"Niet alle MQTT-entiteiten konden worden bevestigd."}
+ };
+ return l(messages[reason]||{de:"Broker-Wechsel blockiert. Aktuelle Verbindung und gespeicherte Einstellungen prüfen.",en:"Broker switch blocked. Check the current connection and saved settings.",fr:"Changement bloqué. Vérifier la connexion et les réglages.",es:"Cambio bloqueado. Compruebe conexión y ajustes.",nl:"Wissel geblokkeerd. Controleer verbinding en instellingen."});
+}
 async function saveConfig(){
-  const r=await fetch(apiUrl("api/config"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({options:collectConfigChanges()})});
+  const changes=collectConfigChanges();
+  const modes=["DEVICE_BROKER","HA_BROKER"].filter(key=>Object.prototype.hasOwnProperty.call(changes,key));
+  if(modes.length){
+    const show=(message,kind="error")=>showMessage("config-message",message,kind);
+    if(modes.length!==1){
+      show(l({de:"Bitte jeweils nur einen Broker umstellen.",en:"Switch one broker at a time.",fr:"Changer un seul broker à la fois.",es:"Cambie un solo broker a la vez.",nl:"Wijzig één broker tegelijk."}));return;
+    }
+    const key=modes[0],target=changes[key];
+    delete changes[key];
+    if(Object.keys(changes).length){
+      show(l({de:"Bitte zuerst die übrigen Einstellungen speichern: Broker-Modus auf den bisherigen Wert zurücksetzen, speichern und danach wechseln.",en:"Save other settings first: restore the previous broker mode, save, then switch.",fr:"Enregistrer d’abord les autres réglages : rétablir le mode précédent, enregistrer, puis changer.",es:"Guarde primero los otros ajustes: restaure el modo anterior, guarde y cambie después.",nl:"Sla eerst andere instellingen op: herstel de vorige modus, sla op en wissel daarna."}));return;
+    }
+    const question=key==="DEVICE_BROKER"?l({de:"Growatt-Broker wechseln? Die Geräteadressen müssen danach passend eingerichtet werden.",en:"Switch the Growatt broker? Device addresses must then be configured accordingly.",fr:"Changer le broker Growatt ? Configurer ensuite les adresses des appareils.",es:"¿Cambiar el broker Growatt? Configure después las direcciones de los dispositivos.",nl:"Growatt-broker wijzigen? Stel daarna de apparaatadressen in."}):l({de:"HA-Broker wechseln? Home Assistant muss anschließend den neuen Broker verwenden. Andere MQTT-Geräte dürfen dadurch nicht verloren gehen.",en:"Switch the HA broker? Home Assistant must use the new broker afterwards. Other MQTT devices must not be lost.",fr:"Changer le broker HA ? Home Assistant devra utiliser le nouveau broker. Les autres appareils MQTT doivent être préservés.",es:"¿Cambiar el broker HA? Home Assistant debe usar el nuevo broker después. No deben perderse otros dispositivos MQTT.",nl:"HA-broker wijzigen? Home Assistant moet daarna de nieuwe broker gebruiken. Andere MQTT-apparaten mogen niet verloren gaan."});
+    if(!window.confirm(question))return;
+    const endpoint=key==="DEVICE_BROKER"?"api/source-transition/"+(target==="builtin"?"activate":"rollback"):"api/broker-migration/switch";
+    const response=await fetch(apiUrl(endpoint),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true,target}),cache:"no-store"});
+    const result=await response.json();
+    if(!response.ok){show(brokerFailureMessage(result.reason));return;}
+    show(l({de:"Broker-Modus gespeichert. Better GroBro startet neu.",en:"Broker mode saved. Better GroBro is restarting.",fr:"Mode enregistré. Better GroBro redémarre.",es:"Modo guardado. Better GroBro se reinicia.",nl:"Broker-modus opgeslagen. Better GroBro herstart."}),"ok");
+    if(result.restart_required)setTimeout(goBackToAddon,900);
+    return;
+  }
+  const r=await fetch(apiUrl("api/config"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({options:changes})});
   const out=await r.json();if(!r.ok){showMessage("config-message",out.error||(l({de:"Speichern fehlgeschlagen",fr:"Échec de l'enregistrement",es:"Error al guardar",nl:"Opslaan mislukt",en:"Save failed"})),"error");return;}
   showMessage("config-message",l({de:"Konfiguration gespeichert. Better GroBro wird neu gestartet…",fr:"Configuration enregistrée. Better GroBro redémarre…",es:"Configuración guardada. Better GroBro se reinicia…",nl:"Configuratie opgeslagen. Better GroBro wordt herstart…",en:"Configuration saved. Better GroBro is restarting…"}));setTimeout(goBackToAddon, 900);
 }
@@ -1585,6 +1627,20 @@ class _HeaderDeadlineReader:
         finally:
             self._connection.settimeout(previous)
 
+def broker_failure_reason(exc):
+    """Expose only allowlisted, non-secret setup failures."""
+    return {
+        "Other MQTT entities detected; keep external HA target": "shared_mqtt",
+        "Publish a free device listener host port first": "port_required",
+        "Explicit valid device serial allowlist required": "serials_required",
+        "Explicit device serial allowlist required": "serials_required",
+        "Original Home Assistant MQTT route not verified": "ha_route_unverified",
+        "Active external HA broker required": "external_connection_required",
+        "No verified retained entries found; no cleanup prepared": "discovery_missing",
+        "Expected MQTT entity registry entries missing": "registry_incomplete",
+    }.get(str(exc), "setup_blocked")
+
+
 class BatteryIngressHandler(BaseHTTPRequestHandler):
     server_version = "BetterGroBroIngress/1.0"
 
@@ -1814,8 +1870,8 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
             self._send_json(result)
             return
         if path.endswith("/api/broker-auto"):
-            from grobro.broker.auto import inspect_environment
-            self._send_json(inspect_environment())
+            from grobro.broker.auto import onboarding_status
+            self._send_json(onboarding_status())
             return
         if path.endswith("/api/broker-status"):
             from grobro.broker.status import snapshot
@@ -1918,13 +1974,13 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json(result)
                 if result.get("restart_required"):
                     schedule_restart()
-            except (RuntimeError, ValueError, OSError, TypeError, KeyError):
-                self._send_json({"error": "Source transition not confirmed"}, HTTPStatus.CONFLICT)
+            except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
+                self._send_json({"error": "Source transition not confirmed", "reason": broker_failure_reason(exc)}, HTTPStatus.CONFLICT)
             finally:
                 _CLOUD_SETUP_LOCK.release()
             return
 
-        if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify", "/api/broker-migration/activate", "/api/broker-migration/rollback", "/api/broker-migration/preview")):
+        if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify", "/api/broker-migration/activate", "/api/broker-migration/rollback", "/api/broker-migration/preview", "/api/broker-migration/switch")):
             if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
                 self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
                 return
@@ -1932,8 +1988,10 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
                 return
             try:
-                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_telemetry, change_internal_transition, preview_internal_cleanup
-                if path.endswith("/prepare"):
+                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_telemetry, change_internal_transition, preview_internal_cleanup, switch_ha_broker
+                if path.endswith("/switch"):
+                    result = switch_ha_broker(target=payload.get("target"), confirmed=True)
+                elif path.endswith("/prepare"):
                     result = prepare_internal_transition(confirmed=True)
                 elif path.endswith("/verify"):
                     result = verify_internal_telemetry()
@@ -1944,8 +2002,8 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json(result)
                 if result.get("restart_required"):
                     schedule_restart()
-            except (RuntimeError, ValueError, OSError, TypeError, KeyError):
-                self._send_json({"error": "Migration not confirmed"}, HTTPStatus.CONFLICT)
+            except (RuntimeError, ValueError, OSError, TypeError, KeyError) as exc:
+                self._send_json({"error": "Migration not confirmed", "reason": broker_failure_reason(exc)}, HTTPStatus.CONFLICT)
             finally:
                 _CLOUD_SETUP_LOCK.release()
             return

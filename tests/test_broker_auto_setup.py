@@ -124,3 +124,25 @@ def test_registration_requires_confirmation_readiness_and_matching_credentials(c
         with pytest.raises(ValueError):
             register_internal_service(confirmed=confirmed, broker_ready=ready, credentials=creds)
         api.assert_not_called()
+
+
+@pytest.mark.parametrize("mode,register", [("external", False), ("builtin", True)])
+def test_connected_installation_is_recognized_without_changes(mode, register):
+    from grobro.broker.auto import onboarding_status
+    with patch("grobro.broker.status.snapshot", return_value={"target_connected": True, "target_mode": mode}), patch(
+        "grobro.broker.auto.inspect_environment"
+    ) as inspect, patch("grobro.broker.auto.save_addon_options") as save:
+        assert onboarding_status() == {"mode": mode, "reason": "existing_connection_active",
+                                       "can_apply": False, "can_register": register}
+        inspect.assert_not_called()
+        save.assert_not_called()
+
+
+def test_disconnected_existing_installation_not_treated_as_new(tmp_path, monkeypatch):
+    from grobro.broker.auto import onboarding_status
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / "config_QMN123456.json").write_text("{}")
+    with patch("grobro.broker.status.snapshot", return_value={"target_connected": False}), patch(
+        "grobro.broker.auto.inspect_environment", return_value=INTERNAL
+    ), patch("grobro.ha.device_inventory.get_device_inventory", return_value=[]):
+        assert onboarding_status()["can_apply"] is False
