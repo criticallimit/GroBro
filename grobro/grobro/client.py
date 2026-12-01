@@ -226,6 +226,7 @@ class Client:
 
     def __init__(self, grobro_mqtt: MQTTConfig, forward_mqtt: MQTTConfig):
         broker_mode = os.getenv("DEVICE_BROKER", "external").strip().lower()
+        self._async_cloud = broker_mode == "builtin"
         if broker_mode == "builtin":
             from grobro.broker.transport import BuiltinTransport
             self._client = BuiltinTransport()
@@ -1186,6 +1187,13 @@ class Client:
         # Better GroBro does not keep a backlog or replay failed packets.
         client = self.__connect_to_growatt_server(client_id)
         if client is not None:
+            # In builtin mode the TLS listener must never wait for cloud DNS/TLS.
+            # Do not enqueue packets during a reconnect. QoS 0 prevents Paho
+            # from replaying unacknowledged packets across reconnects.
+            if getattr(self, "_async_cloud", False):
+                if not client.is_connected():
+                    return
+                qos = 0
             result = client.publish(topic, payload=payload, qos=qos, retain=retain)
             rc = getattr(result, "rc", None)
             if rc is None:
@@ -1229,7 +1237,14 @@ class Client:
                 client.on_message = self.__on_message_forward_client
 
                 def on_cloud_connect(_client, _userdata, _flags, reason_code, _properties):
+                    if self._forward_stopped:
+                        return
                     if not getattr(reason_code, "is_failure", reason_code != 0):
+                        if self._async_cloud:
+                            result = _client.subscribe(f"+/{client_id}")
+                            if not publish_succeeded(result):
+                                cloud_status.disconnected(client_id)
+                                return
                         cloud_status.connected(client_id)
                     else:
                         cloud_status.disconnected(client_id)
@@ -1241,12 +1256,22 @@ class Client:
                 client.on_disconnect = on_cloud_disconnect
                 cloud_status.connecting(client_id)
                 try:
-                    client.connect(
-                        self._forward_mqtt_config.host,
-                        self._forward_mqtt_config.port,
-                        60,
-                    )
-                    client.subscribe(f"+/{client_id}")
+                    if self._async_cloud:
+                        client.reconnect_delay_set(min_delay=1, max_delay=60)
+                        client.max_queued_messages_set(1)
+                        client.on_connect_fail = lambda *_: cloud_status.disconnected(client_id) if not self._forward_stopped else None
+                        client.connect_async(
+                            self._forward_mqtt_config.host,
+                            self._forward_mqtt_config.port,
+                            60,
+                        )
+                    else:
+                        client.connect(
+                            self._forward_mqtt_config.host,
+                            self._forward_mqtt_config.port,
+                            60,
+                        )
+                        client.subscribe(f"+/{client_id}")
                     started = client.loop_start()
                     if isinstance(started, int) and started != mqtt.MQTT_ERR_SUCCESS:
                         raise RuntimeError(f"Cloud MQTT loop could not start: {started}")
