@@ -65,3 +65,66 @@ def test_registry_changed_or_missing():
     assert result["unavailable_count"] == 1
     with pytest.raises(ValueError):
         compare_entities(before, [], [])
+
+
+@pytest.fixture
+def verified(prepared, tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime, "compare_ha_publish_routes", lambda *a:
+                        {"route_verified": True, "reason": "new_route_observed"})
+    monkeypatch.setattr(runtime, "read_entity_states", lambda:
+                        [{"entity_id": ROW["entity_id"], "state": "50"}])
+    monkeypatch.setattr(runtime, "observe_live_telemetry", lambda *a, **k:
+                        {"verified": True, "observed_count": 1,
+                         "expected_count": 1, "reason": "live_observed"})
+    monkeypatch.setattr(runtime, "observe_device_reads", lambda *a, **k:
+                        {"readback_observed": True, "commands_verified": False,
+                         "expected_count": 1, "observed_count": 1})
+    result = runtime.verify_migration_telemetry(*prepared, base_topic="homeassistant",
+                                                directory=tmp_path)
+    assert result["readback_check"]["readback_observed"] is True
+    return prepared
+
+
+@pytest.mark.parametrize("old_payload,new_payload,candidates,changed,missing", [
+    (PAYLOAD, PAYLOAD, 1, 0, 0),
+    (b"changed", PAYLOAD, 0, 1, 0),
+    (PAYLOAD, None, 0, 0, 1),
+    (PAYLOAD, b"changed", 0, 0, 1),
+    (None, PAYLOAD, 0, 0, 0),
+])
+def test_cleanup_preview_exact_match(verified, tmp_path, monkeypatch,
+                                     old_payload, new_payload, candidates, changed, missing):
+    def collect(config, topics):
+        assert set(topics) == {TOPIC}
+        value = old_payload if config.host == "old" else new_payload
+        return {"subscription_confirmed": True,
+                "retained": {} if value is None else {TOPIC: value}}
+    monkeypatch.setattr(runtime, "collect_retained", collect)
+    result = runtime.preview_migration_cleanup(*verified, base_topic="homeassistant",
+                                               directory=tmp_path)
+    assert result["candidate_count"] == candidates
+    assert result["changed_count"] == changed
+    assert result["new_not_matching_count"] == missing
+    assert result["cleanup_allowed"] is False
+    assert result["bridge_isolation_verified"] is False
+    assert result["quiescence_verified"] is False
+
+
+@pytest.mark.parametrize("reason", ["both_routes_observed", "old_route_observed",
+                                   "challenge_missing", "connection_interrupted"])
+def test_cleanup_preview_rejects_route_failure(verified, tmp_path, monkeypatch, reason):
+    monkeypatch.setattr(runtime, "compare_ha_publish_routes", lambda *a:
+                        {"route_verified": False, "reason": reason})
+    def forbidden(*a, **k):
+        pytest.fail("Must not query retained topics after route failure")
+    monkeypatch.setattr(runtime, "collect_retained", forbidden)
+    with pytest.raises(ValueError, match="Current MQTT route"):
+        runtime.preview_migration_cleanup(*verified, base_topic="homeassistant",
+                                          directory=tmp_path)
+    assert runtime.migration_status(directory=tmp_path)["cleanup_preview"] is None
+
+
+def test_cleanup_preview_without_live_verification(prepared, tmp_path):
+    with pytest.raises(ValueError, match="route"):
+        runtime.preview_migration_cleanup(*prepared, base_topic="homeassistant",
+                                          directory=tmp_path)
