@@ -10,6 +10,7 @@ SERIAL = "0PVP123456"
 
 @pytest.fixture
 def env(monkeypatch, tmp_path):
+    monkeypatch.setenv("DEVICE_BROKER_ALLOW", SERIAL)
     broker = {"ready": True, "host": "192.168.1.10", "port": 7006}
     device = {"serial": SERIAL, "device_type": "61", "firmware": "test-fw"}
     portal = Mock()
@@ -176,3 +177,11 @@ def test_reservation_survives_repeat_calls(env):
     journal.reserve_endpoint_attempt(SERIAL, "recovery", directory=env[2])
     with pytest.raises(FileExistsError):
         journal.reserve_endpoint_attempt(SERIAL, "recovery", directory=env[2])
+
+
+def test_migration_requires_running_allowlist(env, monkeypatch):
+    prepare(env)
+    monkeypatch.setenv("DEVICE_BROKER_ALLOW", "0PVP999999")
+    with pytest.raises(ValueError, match="not admitted"):
+        migrate(env)
+    env[1].write_lan_endpoint_once.assert_not_called()
