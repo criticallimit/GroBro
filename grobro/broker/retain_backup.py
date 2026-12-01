@@ -56,3 +56,46 @@ def save_backup(config, retained, *, base_topic, known_serials, published_topics
 def matches_endpoint(backup, config):
     """Configuration equality only; does not prove remote broker identity."""
     return isinstance(backup, dict) and backup.get("schema") == 1 and backup.get("endpoint") == endpoint_identity(config)
+
+
+def validate_backup(backup, config, *, base_topic, known_serials, published_topics=()):
+    """Validate all records before producing a restore preview.
+
+    Checksums detect corruption, not authenticity. The caller must independently
+    establish that the backup is local and trusted, and verify broker identity
+    before any future write. No MQTT publication happens here.
+    """
+    if not matches_endpoint(backup, config):
+        raise ValueError("Backup endpoint does not match")
+    if backup.get("base_topic") != base_topic:
+        raise ValueError("Backup discovery prefix does not match")
+    messages = backup.get("messages")
+    if not isinstance(messages, list) or not 1 <= len(messages) <= MAX_TOPICS:
+        raise ValueError("Invalid backup message list")
+    retained = {}
+    total = 0
+    for message in messages:
+        if not isinstance(message, dict):
+            raise ValueError("Invalid backup message")
+        topic = message.get("topic")
+        encoded = message.get("payload")
+        checksum = message.get("sha256")
+        if not isinstance(topic, str) or not topic or topic in retained:
+            raise ValueError("Invalid or duplicate backup topic")
+        if not isinstance(encoded, str) or len(encoded) > ((MAX_BYTES + 2) // 3) * 4:
+            raise ValueError("Invalid backup payload")
+        try:
+            payload = base64.b64decode(encoded, validate=True)
+        except (ValueError, TypeError):
+            raise ValueError("Invalid backup payload encoding") from None
+        if not payload or hashlib.sha256(payload).hexdigest() != checksum:
+            raise ValueError("Backup checksum mismatch")
+        total += len(payload)
+        if total > MAX_BYTES:
+            raise ValueError("Backup exceeds payload limit")
+        retained[topic] = payload
+    eligible = preview_owned_topics(retained, base_topic=base_topic,
+                                    known_serials=known_serials, published_topics=published_topics)
+    if set(eligible) != set(retained):
+        raise ValueError("Backup contains unverified topics")
+    return retained
