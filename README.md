@@ -78,6 +78,8 @@ Then install or update **Better GroBro**.
 
 Existing Better GroBro settings are retained when updating the installed add-on.
 
+For optional built-in MQTT brokers, see the [staged migration and rollback guide](docs/builtin-broker-migration.md). External MQTT remains the default.
+
 ---
 
 ## Credits
