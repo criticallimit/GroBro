@@ -552,7 +552,7 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label for="setup-pass" id="setup-pass-label">Passwort</label><input id="setup-pass" type="password" autocomplete="off" maxlength="1024"></div>
       </div>
       <div class="field"><label class="check"><input id="setup-read-endpoints" type="checkbox"><span id="setup-read-label">MQTT-Einstellungen prüfen (kann länger dauern)</span></label></div>
-      <div class="actions"><button id="setup-discover" type="button">Geräte suchen</button></div>
+      <div class="actions"><button id="setup-discover" type="button">Geräte suchen</button><button id="setup-report" type="button" class="secondary" disabled>Diagnosebericht herunterladen</button></div>
       <div id="setup-message" class="status" hidden role="status"></div>
       <div id="setup-result" class="serials" aria-live="polite"></div>
     </div>
@@ -1280,20 +1280,31 @@ const setupLabels={
   "setup-user-label":{de:"Benutzername",en:"Username",fr:"Identifiant",es:"Usuario",nl:"Gebruikersnaam"},
   "setup-pass-label":{de:"Passwort",en:"Password",fr:"Mot de passe",es:"Contraseña",nl:"Wachtwoord"},
   "setup-read-label":{de:"MQTT-Einstellungen prüfen (kann länger dauern)",en:"Check MQTT settings (may take longer)",fr:"Vérifier les paramètres MQTT (peut prendre plus de temps)",es:"Comprobar ajustes MQTT (puede tardar más)",nl:"MQTT-instellingen controleren (kan langer duren)"},
+  "setup-report":{de:"Diagnosebericht herunterladen",en:"Download diagnostic report",fr:"Télécharger le rapport de diagnostic",es:"Descargar informe de diagnóstico",nl:"Diagnoserapport downloaden"},
   "setup-discover":{de:"Geräte suchen",en:"Discover devices",fr:"Rechercher",es:"Buscar",nl:"Zoeken"}
 };
+let setupReport=null;
+document.getElementById("setup-report").addEventListener("click",()=>{
+  if(!setupReport)return;
+  const href=URL.createObjectURL(new Blob([JSON.stringify(setupReport,null,2)],{type:"application/json"}));
+  const anchor=document.createElement("a");
+  anchor.href=href;anchor.download="Better-GroBro-Cloud-Setup-"+new Date().toISOString().replace(/[:.]/g,"-")+".json";
+  document.body.append(anchor);anchor.click();anchor.remove();
+  setTimeout(()=>URL.revokeObjectURL(href),1000);
+});
 function translateSetup(){for(const [id,labels] of Object.entries(setupLabels))document.getElementById(id).textContent=l(labels);}
 document.querySelector('[data-tab="cloud"]')?.addEventListener("click",translateSetup);
 document.getElementById("setup-discover").addEventListener("click",async()=>{
   const button=document.getElementById("setup-discover"),user=document.getElementById("setup-user"),pass=document.getElementById("setup-pass"),result=document.getElementById("setup-result");
   if(!user.value||!pass.value)return;
-  button.disabled=true;result.replaceChildren();
+  button.disabled=true;result.replaceChildren();setupReport=null;document.getElementById("setup-report").disabled=true;
   document.getElementById("setup-message").hidden=true;
   const body=JSON.stringify({username:user.value,password:pass.value,read_endpoints:document.getElementById("setup-read-endpoints").checked});
   pass.value="";user.value="";
   try{
     const response=await fetch(apiUrl("api/cloud-setup/discover"),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"discover"},body,cache:"no-store"});
     const data=await response.json();
+    if(data.report&&typeof data.report==="object"){setupReport=data.report;document.getElementById("setup-report").disabled=false;}
     if(!response.ok)throw new Error("discovery_failed");
     const statuses={
       already_known:l({de:"Bereits eingerichtet",en:"Already configured",fr:"Déjà configuré",es:"Ya configurado",nl:"Al ingesteld"}),
@@ -1720,9 +1731,11 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                     from grobro.cloud_setup.migration import plan_migration
                     for device in devices:
                         device["migration"] = plan_migration(device, device.get("endpoint"), broker)
-                self._send_json({"devices": devices, "broker": broker})
+                from grobro.cloud_setup.report import build_report
+                report = build_report(devices, broker, read_endpoints=read_endpoints)
+                self._send_json({"devices": devices, "broker": broker, "report": report})
             except (PortalError, OSError, TypeError, ValueError):
-                self._send_json({"error": "Growatt discovery failed"}, HTTPStatus.BAD_GATEWAY)
+                self._send_json({"error": "Growatt discovery failed", "report": {"schema": 1, "discovery_success": False, "error": "discovery_failed", "writes_performed": False}}, HTTPStatus.BAD_GATEWAY)
             finally:
                 _CLOUD_SETUP_LOCK.release()
             return
