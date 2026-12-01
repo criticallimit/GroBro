@@ -62,3 +62,50 @@ def prepare_cloud_endpoint(username, password, serial, *, confirmed=False, direc
             os.unlink(temporary)
         return {"prepared": True, "writes_performed": False,
                 "write_allowed": False, "reason": "live_validation_required"}
+
+
+def read_recovery_plan(serial, *, directory=None):
+    """Read the immutable saved endpoint without requiring cloud access.
+
+    This is recovery information only. No local or remote commands are sent.
+    """
+    import ipaddress
+    from grobro.cloud_setup.endpoint import LAN_NETWORKS
+    from grobro.model.device_family import get_device_family
+
+    if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
+        raise ValueError("Invalid logger serial")
+    with _LOCK:
+        root = Path(directory) if directory is not None else Path.cwd() / "cloud_migration"
+        path = root / (serial + ".json")
+        if root.is_symlink() or path.is_symlink() or not path.is_file():
+            raise ValueError("Original endpoint backup unavailable")
+        with path.open("rb") as stream:
+            raw = stream.read(16385)
+        if len(raw) > 16384:
+            raise ValueError("Invalid endpoint backup size")
+        record = json.loads(raw)
+        family = get_device_family(serial)
+        if (not isinstance(record, dict) or record.get("schema") != 1
+                or record.get("serial") != serial or family is None
+                or family.key not in {"noah", "nexa"} or record.get("family") != family.key):
+            raise ValueError("Invalid endpoint backup identity")
+        previous, target = record.get("previous"), record.get("target")
+        if not isinstance(previous, dict) or not isinstance(target, dict):
+            raise ValueError("Invalid endpoint backup")
+        host, port = previous.get("host"), previous.get("port")
+        if (not isinstance(host, str) or host.lower().rstrip(".") != "mqtt.growatt.com"
+                or type(port) is not int or not 1 <= port <= 65535
+                or type(target.get("port")) is not int or target["port"] != port):
+            raise ValueError("Unverified original endpoint")
+        try:
+            address = ipaddress.IPv4Address(target["host"])
+        except (ValueError, KeyError, TypeError):
+            raise ValueError("Invalid saved LAN endpoint") from None
+        if not any(address in net for net in LAN_NETWORKS):
+            raise ValueError("Invalid saved LAN endpoint")
+        return {"serial": serial, "family": family.key,
+                "previous": {"host": host, "port": port},
+                "target": {"host": str(address), "port": port},
+                "operations": [{"register": 17, "value": host}],
+                "write_allowed": False, "local_recovery_verified": False}
