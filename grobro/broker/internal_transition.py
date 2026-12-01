@@ -7,7 +7,7 @@ import os
 import secrets
 from pathlib import Path
 
-from grobro.broker.migration_runtime import prepare_migration, verify_migration_route, validate_prepared_transition, verify_migration_telemetry, preview_migration_cleanup
+from grobro.broker.migration_runtime import prepare_migration, verify_migration_route, validate_prepared_transition, verify_migration_telemetry, preview_migration_cleanup, check_shared_mqtt_dependencies
 from grobro.broker.ha_route_probe import verify_ha_publish_route
 from grobro.broker.status import snapshot
 from grobro.ha.device_inventory import get_device_inventory
@@ -100,6 +100,9 @@ def change_internal_transition(*, target, confirmed=False, directory=None):
     if target == "builtin":
         if not status["target_connected"]:
             raise ValueError("Existing external broker must be connected")
+        dependencies = check_shared_mqtt_dependencies(old, new, base_topic=base, directory=directory)
+        if dependencies["shared_mqtt_detected"]:
+            raise ValueError("Other MQTT entities detected; keep external HA target")
         # Confirm Core still reaches the old broker. The user must separately
         # reconfigure Core after startup of the internal broker.
         probe = verify_ha_publish_route(old)
