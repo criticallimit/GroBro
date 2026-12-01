@@ -44,6 +44,8 @@ def inspect_environment(*, manual_target=False, self_slug=None):
     if manual_target:
         return select_broker(services=None, mqtt_entries=None, manual_target=True)
     try:
+        if self_slug is None:
+            self_slug = _addon_info().get("slug")
         services = _supervisor_request("GET", "/services")
         entries = _supervisor_request("GET", "/homeassistant/api/config/config_entries/entry?domain=mqtt")
     except SupervisorConfigError:
