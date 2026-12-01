@@ -4,6 +4,7 @@ from dataclasses import dataclass
 
 import paho.mqtt.client as mqtt
 
+from grobro.serials import required_device_allowlist
 from grobro.broker.certs import certificate_files
 from grobro.broker.server import DeviceBroker, server_context
 
@@ -19,13 +20,13 @@ class DeviceMessage:
 
 class BuiltinTransport:
     def __init__(self):
+        allowed = required_device_allowlist(os.getenv("DEVICE_BROKER_ALLOW", ""))
         cert, key = certificate_files()
-        allowed = {s.strip() for s in os.getenv("DEVICE_BROKER_ALLOW", "").split(",") if s.strip()}
         self.broker = DeviceBroker(
             int(os.getenv("DEVICE_BROKER_PORT", "7006")),
             server_context(cert, key),
             on_message=self._deliver,
-            allowed=allowed or None,
+            allowed=allowed,
         )
         self.on_message = None
         self.on_connect = None
