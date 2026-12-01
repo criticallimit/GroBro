@@ -7,7 +7,7 @@ import os
 import secrets
 from pathlib import Path
 
-from grobro.broker.migration_runtime import prepare_migration, verify_migration_route, validate_prepared_transition
+from grobro.broker.migration_runtime import prepare_migration, verify_migration_route, validate_prepared_transition, verify_migration_telemetry
 from grobro.broker.ha_route_probe import verify_ha_publish_route
 from grobro.broker.status import snapshot
 from grobro.ha.device_inventory import get_device_inventory
@@ -116,3 +116,16 @@ def change_internal_transition(*, target, confirmed=False, directory=None):
         raise RuntimeError("Broker mode not saved")
     return {"mode": target, "restart_required": True,
             "ha_integration_reconfigured": False, "cleanup_allowed": False}
+
+
+def verify_internal_telemetry(*, directory=None):
+    options, old, new = _configs()
+    status = snapshot()
+    if options.get("HA_BROKER") != "builtin" or status["target_mode"] != "builtin" or not status["target_connected"]:
+        raise ValueError("Active internal HA broker required")
+    if (new.username, new.password) != (os.getenv("HA_BROKER_USER"), os.getenv("HA_BROKER_PASS")):
+        raise ValueError("Saved internal credentials differ from live connection")
+    base = options.get("HA_BASE_TOPIC", "homeassistant")
+    if base != os.getenv("HA_BASE_TOPIC", "homeassistant"):
+        raise ValueError("Discovery prefix changed")
+    return verify_migration_telemetry(old, new, base_topic=base, directory=directory)
