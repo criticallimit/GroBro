@@ -1,7 +1,8 @@
-"""Read-only, authenticated Growatt portal discovery for owned devices.
+"""Authenticated Growatt portal discovery and explicit endpoint migration for owned devices.
 
 Protocol reference: https://github.com/PLCHome/growatt/blob/main/lib/growatt.js
 No automatic writes, persisted credentials, or TLS verification bypass.
+Endpoint writes are restricted to register 17 and a private LAN address.
 """
 from contextlib import contextmanager
 import hashlib
@@ -210,6 +211,30 @@ class GrowattPortal:
         except (TypeError, ValueError):
             raise PortalError("Invalid MQTT endpoint returned by Growatt") from None
         return {"host": host.strip(), "port": port}
+
+    def write_lan_endpoint_once(self, serial, host, *, confirmed=False):
+        """One explicit R17 request; an acknowledgement is not device verification.
+
+        Protocol: PLCHome/growatt setDataLoggerRegister, REGISTER=0.
+        Never retry automatically, never change the port or restart the logger.
+        """
+        import ipaddress
+        from grobro.cloud_setup.endpoint import LAN_NETWORKS
+
+        self._require_login()
+        if confirmed is not True or serial not in self._owned:
+            raise PortalError("Owned logger and explicit confirmation required")
+        try:
+            address = ipaddress.IPv4Address(host)
+        except (ValueError, TypeError):
+            raise PortalError("Invalid LAN endpoint") from None
+        if not any(address in net for net in LAN_NETWORKS):
+            raise PortalError("Invalid LAN endpoint")
+        result = self._request("/ftp.do", {
+            "action": "setDatalogParam", "dataLogSn": serial,
+            "paramType": 0, "param_1": 17, "param_2": str(address),
+        })
+        return isinstance(result, dict) and str(result.get("success", "")).lower() == "ok"
 
     def close(self):
         try:
