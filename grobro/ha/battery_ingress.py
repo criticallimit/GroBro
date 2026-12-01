@@ -498,6 +498,10 @@ _INDEX_HTML = r"""<!doctype html>
     <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
       <div class="grid">
+        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER_ALLOW">Erlaubte Seriennummern</label><input id="cfg-DEVICE_BROKER_ALLOW" type="text"></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER_CERT">TLS-Zertifikat</label><input id="cfg-DEVICE_BROKER_CERT" type="text"></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER_KEY">TLS-Schlüssel</label><input id="cfg-DEVICE_BROKER_KEY" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_HOST">Host</label><input id="cfg-SOURCE_MQTT_HOST" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_PORT">Port</label><input id="cfg-SOURCE_MQTT_PORT" type="number" min="1" max="65535"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_USER">Benutzername</label><input id="cfg-SOURCE_MQTT_USER" type="text"></div>
@@ -508,6 +512,9 @@ _INDEX_HTML = r"""<!doctype html>
     <div class="card">
       <h2>Home Assistant / Ziel-MQTT</h2>
       <div class="grid">
+        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <div class="field"><label for="cfg-HA_BROKER_USER">Interner Benutzername</label><input id="cfg-HA_BROKER_USER" type="text"></div>
+        <div class="field"><label for="cfg-HA_BROKER_PASS">Internes Passwort</label><input id="cfg-HA_BROKER_PASS" type="password"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_HOST">Host</label><input id="cfg-TARGET_MQTT_HOST" type="text"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_PORT">Port</label><input id="cfg-TARGET_MQTT_PORT" type="number" min="1" max="65535"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_USER">Benutzername</label><input id="cfg-TARGET_MQTT_USER" type="text"></div>
@@ -594,6 +601,7 @@ const TEXTS={
     "Availability-Sensor":"Availability sensor","Zusätzlichen Online-Sensor erzeugen":"Create an additional online sensor",
     
     "HA Basis-Topic":"HA base topic","MQTT Client-Suffix":"MQTT client suffix","Zeitzone":"Timezone",
+    "Broker-Modus":"Broker mode","Extern":"External","Intern":"Internal","Erlaubte Seriennummern":"Allowed serial numbers","TLS-Zertifikat":"TLS certificate","TLS-Schlüssel":"TLS key","Interner Benutzername":"Internal username","Internes Passwort":"Internal password",
     "Growatt / Quell-MQTT":"Growatt / source MQTT","Host":"Host","Port":"Port","Benutzername":"Username","Passwort":"Password",
     "TLS aktivieren":"Enable TLS","Home Assistant / Ziel-MQTT":"Home Assistant / target MQTT","Cloud-Weiterleitung":"Cloud forwarding",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Forward messages to/from Growatt Cloud","Konfigurationsfilter":"Configuration filter",
@@ -618,6 +626,7 @@ const TEXTS={
     "Availability-Sensor":"Capteur de disponibilité","Zusätzlichen Online-Sensor erzeugen":"Créer un capteur en ligne supplémentaire",
     
     "HA Basis-Topic":"Topic de base HA","MQTT Client-Suffix":"Suffixe client MQTT","Zeitzone":"Fuseau horaire",
+    "Broker-Modus":"Mode du broker","Extern":"Externe","Intern":"Interne","Erlaubte Seriennummern":"Numéros de série autorisés","TLS-Zertifikat":"Certificat TLS","TLS-Schlüssel":"Clé TLS","Interner Benutzername":"Utilisateur interne","Internes Passwort":"Mot de passe interne",
     "Growatt / Quell-MQTT":"Growatt / MQTT source","Host":"Hôte","Port":"Port","Benutzername":"Nom d'utilisateur","Passwort":"Mot de passe",
     "TLS aktivieren":"Activer TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT cible","Cloud-Weiterleitung":"Transfert cloud",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Transférer les messages vers/depuis Growatt Cloud","Konfigurationsfilter":"Filtre de configuration",
@@ -641,6 +650,7 @@ const TEXTS={
     "Geräte-Timeout (Sekunden)":"Tiempo de espera del dispositivo (segundos)","Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.":"Tras este tiempo sin telemetría, las entidades pasan a no disponibles pero permanecen en Home Assistant.",
     "Availability-Sensor":"Sensor de disponibilidad","Zusätzlichen Online-Sensor erzeugen":"Crear un sensor en línea adicional",
     "HA Basis-Topic":"Topic base de HA","MQTT Client-Suffix":"Sufijo de cliente MQTT","Zeitzone":"Zona horaria",
+    "Broker-Modus":"Modo del broker","Extern":"Externo","Intern":"Interno","Erlaubte Seriennummern":"Números de serie permitidos","TLS-Zertifikat":"Certificado TLS","TLS-Schlüssel":"Clave TLS","Interner Benutzername":"Usuario interno","Internes Passwort":"Contraseña interna",
     "Growatt / Quell-MQTT":"Growatt / MQTT origen","Host":"Host","Port":"Puerto","Benutzername":"Usuario","Passwort":"Contraseña",
     "TLS aktivieren":"Activar TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT destino","Cloud-Weiterleitung":"Reenvío a la nube",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Reenviar mensajes hacia/desde Growatt Cloud","Konfigurationsfilter":"Filtro de configuración",
@@ -664,6 +674,7 @@ const TEXTS={
     "Geräte-Timeout (Sekunden)":"Apparaattime-out (seconden)","Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.":"Na deze tijd zonder telemetrie worden de entiteiten niet beschikbaar, maar blijven ze in Home Assistant behouden.",
     "Availability-Sensor":"Beschikbaarheidssensor","Zusätzlichen Online-Sensor erzeugen":"Extra online-sensor maken",
     "HA Basis-Topic":"HA-basistopic","MQTT Client-Suffix":"MQTT-clientsuffix","Zeitzone":"Tijdzone",
+    "Broker-Modus":"Brokermodus","Extern":"Extern","Intern":"Intern","Erlaubte Seriennummern":"Toegestane serienummers","TLS-Zertifikat":"TLS-certificaat","TLS-Schlüssel":"TLS-sleutel","Interner Benutzername":"Interne gebruikersnaam","Internes Passwort":"Intern wachtwoord",
     "Growatt / Quell-MQTT":"Growatt / bron-MQTT","Host":"Host","Port":"Poort","Benutzername":"Gebruikersnaam","Passwort":"Wachtwoord",
     "TLS aktivieren":"TLS inschakelen","Home Assistant / Ziel-MQTT":"Home Assistant / doel-MQTT","Cloud-Weiterleitung":"Cloud-doorsturen",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Berichten naar/van Growatt Cloud doorsturen","Konfigurationsfilter":"Configuratiefilter",
@@ -719,6 +730,7 @@ function selectedHomeAssistantLanguage() {
   }
 }
 const CONFIG_KEYS=[
+"DEVICE_BROKER","DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY","HA_BROKER","HA_BROKER_USER","HA_BROKER_PASS",
 "SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_TLS","SOURCE_MQTT_USER","SOURCE_MQTT_PASS",
 "TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_TLS","TARGET_MQTT_USER","TARGET_MQTT_PASS",
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
