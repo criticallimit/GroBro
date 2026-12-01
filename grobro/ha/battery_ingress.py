@@ -27,6 +27,7 @@ from grobro.ha.supervisor_config import (
     SupervisorConfigError,
     get_addon_options,
     get_current_process_logs,
+    reset_process_log_view,
     save_addon_options,
     schedule_restart,
 )
@@ -554,7 +555,7 @@ _INDEX_HTML = r"""<!doctype html>
       <div class="log-toolbar">
         <div>
           <h2>Protokoll</h2>
-          <div class="muted"><span>Seit Better-GroBro-Start:</span> <span id="log-started">–</span></div>
+          <div class="muted"><span>Protokoll seit:</span> <span id="log-started">–</span></div>
         </div>
         <div class="actions">
           <button id="log-refresh" type="button" class="secondary">Aktualisieren</button>
@@ -562,7 +563,7 @@ _INDEX_HTML = r"""<!doctype html>
           <button id="raw-dump-download" type="button" class="secondary">Raw MQTT Dump herunterladen</button>
           <button id="raw-dump-archive-download" type="button" class="secondary">Raw MQTT Dump (alle Dateien) als ZIP</button>
           <button id="cloud-traffic-download" type="button" class="secondary">Cloud-Kommunikation als ZIP</button>
-          <button id="debug-clear" type="button" class="secondary" style="color:var(--danger)">Alle Debug-Dateien löschen</button>
+          <button id="debug-clear" type="button" class="secondary" style="color:var(--danger)">Debug-Dateien und Protokoll löschen</button>
         </div>
       </div>
       <p class="section-note">Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.</p>
@@ -597,11 +598,11 @@ const TEXTS={
     "TLS aktivieren":"Enable TLS","Home Assistant / Ziel-MQTT":"Home Assistant / target MQTT","Cloud-Weiterleitung":"Cloud forwarding",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Forward messages to/from Growatt Cloud","Konfigurationsfilter":"Configuration filter",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Block remotely initiated configuration messages","Log-Level":"Log level",
-    "Alle Debug-Dateien löschen":"Delete all debug files","Roh-Nachrichten speichern":"Store raw messages","Raw MQTT Dump aktivieren":"Enable raw MQTT dump","Dump-Verzeichnis":"Dump directory",
+    "Debug-Dateien und Protokoll löschen":"Clear debug files and log","Roh-Nachrichten speichern":"Store raw messages","Raw MQTT Dump aktivieren":"Enable raw MQTT dump","Dump-Verzeichnis":"Dump directory",
     "Register-Debug":"Register debug","Passiven Register-Debugger aktivieren":"Enable passive register debugger","Nur Änderungen":"Changes only",
     "Nach Erstwert nur Änderungen protokollieren":"After first value, log changes only","Maximales Register":"Maximum register",
     "Register-Debug-Verzeichnis":"Register debug directory","Nicht belegt":"Not occupied",
-    "Noch keine Batterie erkannt":"No battery detected yet","Seit Better-GroBro-Start:":"Since Better GroBro start:","Aktualisieren":"Refresh","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Only entries from the currently running Better GroBro process are shown. Older Supervisor logs remain hidden.","Protokoll wird geladen…":"Loading log…"
+    "Noch keine Batterie erkannt":"No battery detected yet","Protokoll seit:":"Since Better GroBro start:","Aktualisieren":"Refresh","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Only entries from the currently running Better GroBro process are shown. Older Supervisor logs remain hidden.","Protokoll wird geladen…":"Loading log…"
   },
   fr:{
     "Konfiguration und Batterie-Zuordnung":"Configuration et affectation des batteries","Zurück zum Add-on":"Retour à l'add-on",
@@ -621,11 +622,11 @@ const TEXTS={
     "TLS aktivieren":"Activer TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT cible","Cloud-Weiterleitung":"Transfert cloud",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Transférer les messages vers/depuis Growatt Cloud","Konfigurationsfilter":"Filtre de configuration",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Bloquer les changements de configuration distants","Log-Level":"Niveau de journal",
-    "Alle Debug-Dateien löschen":"Supprimer tous les fichiers de débogage","Roh-Nachrichten speichern":"Enregistrer les messages bruts","Raw MQTT Dump aktivieren":"Activer le dump MQTT brut","Dump-Verzeichnis":"Répertoire du dump",
+    "Debug-Dateien und Protokoll löschen":"Effacer les fichiers de débogage et le journal","Roh-Nachrichten speichern":"Enregistrer les messages bruts","Raw MQTT Dump aktivieren":"Activer le dump MQTT brut","Dump-Verzeichnis":"Répertoire du dump",
     "Register-Debug":"Débogage registres","Passiven Register-Debugger aktivieren":"Activer le débogueur passif des registres","Nur Änderungen":"Modifications uniquement",
     "Nach Erstwert nur Änderungen protokollieren":"Après la première valeur, journaliser uniquement les changements","Maximales Register":"Registre maximal",
     "Register-Debug-Verzeichnis":"Répertoire de débogage des registres",
-    "Nicht belegt":"Non occupé","Noch keine Batterie erkannt":"Aucune batterie détectée","Seit Better-GroBro-Start:":"Depuis le démarrage de Better GroBro :","Aktualisieren":"Actualiser","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Seules les entrées du processus Better GroBro actuellement en cours sont affichées. Les anciens journaux Supervisor restent masqués.","Protokoll wird geladen…":"Chargement du journal…"
+    "Nicht belegt":"Non occupé","Noch keine Batterie erkannt":"Aucune batterie détectée","Protokoll seit:":"Depuis le démarrage de Better GroBro :","Aktualisieren":"Actualiser","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Seules les entrées du processus Better GroBro actuellement en cours sont affichées. Les anciens journaux Supervisor restent masqués.","Protokoll wird geladen…":"Chargement du journal…"
   },
   es:{
     "Konfiguration und Batterie-Zuordnung":"Configuración y asignación de baterías","Zurück zum Add-on":"Volver al complemento",
@@ -644,7 +645,7 @@ const TEXTS={
     "TLS aktivieren":"Activar TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT destino","Cloud-Weiterleitung":"Reenvío a la nube",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Reenviar mensajes hacia/desde Growatt Cloud","Konfigurationsfilter":"Filtro de configuración",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Bloquear cambios de configuración remotos","Log-Level":"Nivel de registro",
-    "Alle Debug-Dateien löschen":"Eliminar todos los archivos de depuración","Roh-Nachrichten speichern":"Guardar mensajes sin procesar","Raw MQTT Dump aktivieren":"Activar volcado MQTT","Dump-Verzeichnis":"Directorio de volcado",
+    "Debug-Dateien und Protokoll löschen":"Borrar archivos de depuración y registro","Roh-Nachrichten speichern":"Guardar mensajes sin procesar","Raw MQTT Dump aktivieren":"Activar volcado MQTT","Dump-Verzeichnis":"Directorio de volcado",
     "Register-Debug":"Depuración de registros","Passiven Register-Debugger aktivieren":"Activar depurador pasivo de registros","Nur Änderungen":"Solo cambios",
     "Nach Erstwert nur Änderungen protokollieren":"Tras el primer valor, registrar solo cambios","Maximales Register":"Registro máximo",
     "Register-Debug-Verzeichnis":"Directorio de depuración de registros","Nicht belegt":"No ocupado",
@@ -667,11 +668,11 @@ const TEXTS={
     "TLS aktivieren":"TLS inschakelen","Home Assistant / Ziel-MQTT":"Home Assistant / doel-MQTT","Cloud-Weiterleitung":"Cloud-doorsturen",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Berichten naar/van Growatt Cloud doorsturen","Konfigurationsfilter":"Configuratiefilter",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Op afstand gestarte configuratieberichten blokkeren","Log-Level":"Logniveau",
-    "Alle Debug-Dateien löschen":"Alle debugbestanden verwijderen","Roh-Nachrichten speichern":"Ruwe berichten opslaan","Raw MQTT Dump aktivieren":"Ruwe MQTT-dump inschakelen","Dump-Verzeichnis":"Dumpmap",
+    "Debug-Dateien und Protokoll löschen":"Debugbestanden en log wissen","Roh-Nachrichten speichern":"Ruwe berichten opslaan","Raw MQTT Dump aktivieren":"Ruwe MQTT-dump inschakelen","Dump-Verzeichnis":"Dumpmap",
     "Register-Debug":"Registerdebug","Passiven Register-Debugger aktivieren":"Passieve registerdebugger inschakelen","Nur Änderungen":"Alleen wijzigingen",
     "Nach Erstwert nur Änderungen protokollieren":"Na de eerste waarde alleen wijzigingen loggen","Maximales Register":"Maximaal register",
     "Register-Debug-Verzeichnis":"Registerdebugmap","Nicht belegt":"Niet bezet",
-    "Noch keine Batterie erkannt":"Nog geen batterij gedetecteerd","Seit Better-GroBro-Start:":"Sinds start van Better GroBro:","Aktualisieren":"Vernieuwen","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Alleen vermeldingen van het huidige Better GroBro-proces worden weergegeven. Oudere Supervisor-logboeken blijven verborgen.","Protokoll wird geladen…":"Logboek wordt geladen…"
+    "Noch keine Batterie erkannt":"Nog geen batterij gedetecteerd","Protokoll seit:":"Sinds start van Better GroBro:","Aktualisieren":"Vernieuwen","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Alleen vermeldingen van het huidige Better GroBro-proces worden weergegeven. Oudere Supervisor-logboeken blijven verborgen.","Protokoll wird geladen…":"Logboek wordt geladen…"
   }
 };
 function t(text){return (TEXTS[currentLang]&&TEXTS[currentLang][text])||text;}
@@ -1144,12 +1145,15 @@ async function downloadCloudTraffic(){
 }
 async function clearDebugFiles(){
   const button=document.getElementById("debug-clear");
-  if(!window.confirm(l({de:"Alle gespeicherten Debug-Aufzeichnungen unwiderruflich löschen?",en:"Permanently delete all stored diagnostic captures?",fr:"Supprimer définitivement toutes les captures de diagnostic ?",es:"¿Eliminar definitivamente todas las capturas de diagnóstico?",nl:"Alle opgeslagen diagnosebestanden definitief verwijderen?"})))return;
+  if(!window.confirm(l({de:"Alle Debug-Aufzeichnungen löschen und das angezeigte Protokoll zurücksetzen?",en:"Delete all diagnostic captures and reset the displayed log?",fr:"Supprimer les captures de diagnostic et réinitialiser le journal affiché ?",es:"¿Eliminar las capturas de diagnóstico y restablecer el registro mostrado?",nl:"Alle diagnosebestanden wissen en het weergegeven logboek resetten?"})))return;
   button.disabled=true;
   try{
     const response=await fetch(apiUrl("api/debug-clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})});
     const result=await response.json();
     if(!response.ok)throw new Error(result.error||"Debug cleanup failed");
+    logLastText=null;
+    logOutput.textContent="";
+    document.getElementById("log-started").textContent=new Date(result.started_at).toLocaleString();
     showMessage("cloud-download-message",l({de:"Gelöschte Dateien: ",en:"Deleted files: ",fr:"Fichiers supprimés : ",es:"Archivos eliminados: ",nl:"Verwijderde bestanden: "})+result.deleted,"ok");
   }finally{button.disabled=false;}
 }
@@ -1549,11 +1553,12 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 from grobro.grobro.diagnostic_io import clear_debug_files
                 options = get_addon_options()["options"]
                 deleted = clear_debug_files(options)
+                started_at = reset_process_log_view()
             except (OSError, SupervisorConfigError, KeyError, TypeError, ValueError):
                 LOG.warning("Could not clear diagnostic files", exc_info=True)
                 self._send_json({"error": "Debug-Dateien konnten nicht vollständig gelöscht werden"}, HTTPStatus.BAD_GATEWAY)
                 return
-            self._send_json({"ok": True, "deleted": deleted})
+            self._send_json({"ok": True, "deleted": deleted, "started_at": started_at})
             return
 
         if path.endswith("/api/config"):
