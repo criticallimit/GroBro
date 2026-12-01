@@ -4,8 +4,9 @@ A registered Supervisor service is not proof that Core uses that broker.
 An empty service list is not proof that there is no manually configured broker.
 """
 import secrets
+from pathlib import Path
 
-from grobro.ha.supervisor_config import _supervisor_request, SupervisorConfigError
+from grobro.ha.supervisor_config import _supervisor_request, _addon_info, SupervisorConfigError, save_addon_options
 
 
 def select_broker(*, services, mqtt_entries, manual_target=False, self_slug=None):
@@ -86,3 +87,48 @@ def prepare_new_install_options(decision, current_options, service=None):
                 "TARGET_MQTT_TLS_VERIFY": tls, "TARGET_MQTT_CA_FILE": "",
                 "TARGET_MQTT_USER": username, "TARGET_MQTT_PASS": password}
     raise ValueError("Existing or uncertain installation requires manual migration")
+
+
+def apply_new_install_recommendation(*, confirmed=False):
+    """Apply a fresh recommendation only on an unused, default HA target.
+
+    The caller must explicitly confirm a new installation. Never change the
+    device source, overwrite custom target options, or touch MQTT retained data.
+    Service registration and HA Core setup are deliberately separate steps.
+    """
+    if confirmed is not True:
+        raise ValueError("New installation confirmation required")
+    info = _addon_info()
+    current = info["options"]
+    if current.get("HA_BROKER", "external") != "external" or any(
+        current.get(key) not in (None, "", default)
+        for key, default in {
+            "TARGET_MQTT_HOST": "homeassistant.local", "TARGET_MQTT_PORT": 1883,
+            "TARGET_MQTT_USER": "", "TARGET_MQTT_PASS": "",
+            "TARGET_MQTT_TLS": False, "TARGET_MQTT_TLS_VERIFY": False,
+            "TARGET_MQTT_CA_FILE": "",
+        }.items()
+    ):
+        raise ValueError("Existing target configuration must be preserved")
+    if any(Path.cwd().glob("config_*.json")):
+        raise ValueError("Existing device configuration requires migration")
+    from grobro.ha.device_inventory import get_device_inventory
+    if get_device_inventory():
+        raise ValueError("Existing devices require migration")
+    slug = info.get("slug")
+    if not isinstance(slug, str) or not slug:
+        raise ValueError("Add-on identity unavailable")
+    decision = inspect_environment(self_slug=slug)
+    service = None
+    if decision.get("reason") == "registered_service":
+        service = _supervisor_request("GET", "/services/mqtt")
+        if not isinstance(service, dict) or not (service.get("app") or service.get("addon")):
+            raise ValueError("Service provider identity unavailable")
+        if (service.get("app") or service.get("addon")) == slug:
+            raise ValueError("Existing internal service requires manual verification")
+    changes = prepare_new_install_options(decision, current, service)
+    # Recheck the HA environment before writing the add-on options.
+    if inspect_environment(self_slug=slug) != decision or _addon_info()["options"] != current:
+        raise ValueError("Broker configuration changed during setup")
+    save_addon_options(changes)
+    return {"mode": decision["mode"], "restart_required": True, "ha_integration_configured": False}
