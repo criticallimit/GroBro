@@ -103,3 +103,76 @@ def test_invalid_recovery_record_blocked(env, field, value):
     path.write_text(json.dumps(record))
     with pytest.raises(ValueError):
         journal.read_recovery_plan(SERIAL, directory=env[2])
+
+
+def migrate(env, confirmed=True):
+    return journal.execute_cloud_endpoint("private-user", "private-password", SERIAL,
+                                          confirmed=confirmed, directory=env[2])
+
+
+def test_migration_writes_only_saved_endpoint_once(env):
+    prepare(env)
+    broker, portal, root = env
+    before = (root / (SERIAL + ".json")).read_bytes()
+    def dispatch(serial, host, *, confirmed):
+        assert (root / (SERIAL + ".migration.attempt")).is_file()
+        assert (serial, host, confirmed) == (SERIAL, broker["host"], True)
+        return True
+    portal.write_lan_endpoint_once.side_effect = dispatch
+    result = migrate(env)
+    assert result == {"stage": "awaiting_local_readback", "dispatch_accepted": True,
+                      "migration_verified": False, "write_attempted": True, "retry_allowed": False}
+    assert (root / (SERIAL + ".json")).read_bytes() == before
+    with pytest.raises(ValueError):
+        migrate(env)
+    portal.write_lan_endpoint_once.assert_called_once()
+
+
+@pytest.mark.parametrize("failure", ["not_confirmed", "no_backup", "foreign", "known_local", "changed_host", "changed_port", "changed_firmware", "changed_broker", "missing_firmware"])
+def test_migration_preconditions_block_write(env, monkeypatch, failure):
+    broker, portal, root = env
+    if failure != "no_backup":
+        prepare(env)
+    if failure == "foreign":
+        portal.list_devices.return_value = []
+    elif failure == "known_local":
+        monkeypatch.setattr(journal, "known_local_serials", lambda: {SERIAL})
+    elif failure == "changed_host":
+        portal.read_endpoint.return_value["host"] = "custom.local"
+    elif failure == "changed_port":
+        portal.read_endpoint.return_value["port"] = 1883
+    elif failure in {"changed_firmware", "missing_firmware"}:
+        portal.list_devices.return_value[0]["firmware"] = "other" if failure == "changed_firmware" else ""
+    elif failure == "changed_broker":
+        broker["host"] = "192.168.1.11"
+    with pytest.raises(ValueError):
+        migrate(env, confirmed=failure != "not_confirmed")
+    portal.write_lan_endpoint_once.assert_not_called()
+    assert not list(root.glob("*.attempt"))
+
+
+@pytest.mark.parametrize("answer", [False, RuntimeError("timeout")])
+def test_uncertain_cloud_write_not_retried(env, answer):
+    prepare(env)
+    portal = env[1]
+    if isinstance(answer, Exception):
+        portal.write_lan_endpoint_once.side_effect = answer
+    else:
+        portal.write_lan_endpoint_once.return_value = answer
+    result = migrate(env)
+    assert result["stage"] == "dispatch_unconfirmed"
+    assert result["migration_verified"] is False
+    assert result["retry_allowed"] is False
+    with pytest.raises(ValueError):
+        migrate(env)
+    portal.write_lan_endpoint_once.assert_called_once()
+
+
+def test_reservation_survives_repeat_calls(env):
+    prepare(env)
+    journal.reserve_endpoint_attempt(SERIAL, "migration", directory=env[2])
+    with pytest.raises(FileExistsError):
+        journal.reserve_endpoint_attempt(SERIAL, "migration", directory=env[2])
+    journal.reserve_endpoint_attempt(SERIAL, "recovery", directory=env[2])
+    with pytest.raises(FileExistsError):
+        journal.reserve_endpoint_attempt(SERIAL, "recovery", directory=env[2])
