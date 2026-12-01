@@ -125,6 +125,33 @@ class DeviceBroker:
         loop.call_soon_threadsafe(self._send_to_device, serial, topic, payload)
         return True
 
+    def publish_to_session(self, topic: str, payload: bytes, identity: tuple) -> bool:
+        """Queue a command only for the observed connection; never retarget it."""
+        serial = clean_serial(topic.split("/")[-1])
+        loop = self._loop
+        with self._info_lock:
+            info = self._info.get(serial, {})
+            if not info.get("connected") or (info.get("connected_since"), info.get("logins")) != identity:
+                return False
+            session = self._sessions.get(serial)
+        if not loop or not session or not loop.is_running():
+            return False
+
+        def send_if_current():
+            with self._info_lock:
+                current = self._info.get(serial, {})
+                valid = (current.get("connected") is True
+                         and (current.get("connected_since"), current.get("logins")) == identity
+                         and self._sessions.get(serial) is session)
+            if valid:
+                self._send_to_device(serial, topic, payload)
+
+        try:
+            loop.call_soon_threadsafe(send_if_current)
+        except RuntimeError:
+            return False
+        return True
+
     def connected_devices(self) -> list[str]:
         return sorted(self._sessions)
 
