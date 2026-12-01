@@ -565,6 +565,9 @@ _INDEX_HTML = r"""<!doctype html>
       <div class="actions"><button id="setup-discover" type="button">Geräte suchen</button><button id="setup-report" type="button" class="secondary" disabled>Diagnosebericht herunterladen</button></div>
       <div id="setup-message" class="status" hidden role="status"></div>
       <div id="setup-result" class="serials" aria-live="polite"></div>
+      <div class="field"><label id="setup-serial-label" for="setup-serial">Seriennummer für Endpunktdiagnose</label><input id="setup-serial" type="text" maxlength="40" autocomplete="off"></div>
+      <div class="actions"><button id="setup-save-endpoint" type="button" class="secondary">Ursprünglichen Endpunkt sichern</button><button id="setup-local-check" type="button" class="secondary">Lokalen Endpunkt prüfen</button></div>
+      <div id="setup-endpoint-message" class="status" hidden role="status"></div>
     </div>
   </section>
 
@@ -1417,6 +1420,9 @@ document.getElementById("raw-dump-archive-download").addEventListener("click",()
 document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
 document.getElementById("debug-clear").addEventListener("click",()=>clearDebugFiles().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error")));
 const setupLabels={
+  "setup-serial-label":{de:"Seriennummer für Endpunktdiagnose",en:"Serial number for endpoint diagnostics",fr:"Numéro de série pour le diagnostic",es:"Número de serie para diagnóstico",nl:"Serienummer voor diagnose"},
+  "setup-save-endpoint":{de:"Ursprünglichen Endpunkt sichern",en:"Save original endpoint",fr:"Sauvegarder le point de connexion initial",es:"Guardar conexión original",nl:"Oorspronkelijk endpoint opslaan"},
+  "setup-local-check":{de:"Lokalen Endpunkt prüfen",en:"Check local endpoint",fr:"Vérifier la connexion locale",es:"Comprobar conexión local",nl:"Lokaal endpoint controleren"},
   "setup-title":{de:"Geräte automatisch suchen",en:"Discover devices",fr:"Rechercher les appareils",es:"Buscar dispositivos",nl:"Apparaten zoeken"},
   "setup-help":{de:"Nur lesende Suche im eigenen Growatt-Konto. Keine Geräteeinstellungen werden geändert.",en:"Read-only discovery in your own Growatt account. No device settings are changed.",fr:"Recherche en lecture seule dans votre compte Growatt. Aucun réglage modifié.",es:"Búsqueda de solo lectura en su cuenta Growatt. No se modifican ajustes.",nl:"Alleen-lezen zoeken in uw Growatt-account. Geen instellingen worden gewijzigd."},
   "setup-user-label":{de:"Benutzername",en:"Username",fr:"Identifiant",es:"Usuario",nl:"Gebruikersnaam"},
@@ -1426,6 +1432,29 @@ const setupLabels={
   "setup-discover":{de:"Geräte suchen",en:"Discover devices",fr:"Rechercher",es:"Buscar",nl:"Zoeken"}
 };
 let setupReport=null;
+async function endpointDiagnostic(action){
+ const save=action==="prepare";
+ const serial=document.getElementById("setup-serial").value.trim();
+ const user=document.getElementById("setup-user"),pass=document.getElementById("setup-pass");
+ if(!/^[A-Za-z0-9]{6,40}$/.test(serial)||(save&&(!user.value||!pass.value))){
+  showMessage("setup-endpoint-message",l({de:"Seriennummer und für die Sicherung Growatt-Zugangsdaten eingeben.",en:"Enter serial and, for backup, Growatt credentials.",fr:"Saisir le numéro de série et les identifiants Growatt pour la sauvegarde.",es:"Introduzca el número de serie y las credenciales Growatt para guardar.",nl:"Voer serienummer en voor de back-up Growatt-inloggegevens in."}),"error");return;
+ }
+ if(!window.confirm(l({de:"Endpunkt ausschließlich lesend prüfen? Es werden keine Geräteparameter geändert.",en:"Run read-only endpoint diagnostics? No device settings are changed.",fr:"Lancer le diagnostic en lecture seule ? Aucun réglage modifié.",es:"¿Ejecutar diagnóstico de solo lectura? No se cambian ajustes.",nl:"Alleen-lezen diagnose uitvoeren? Geen instellingen gewijzigd."})))return;
+ const buttons=["setup-save-endpoint","setup-local-check","setup-discover"].map(id=>document.getElementById(id));
+ buttons.forEach(b=>b.disabled=true);
+ const payload={serial,confirm:true};
+ if(save){payload.username=user.value;payload.password=pass.value;user.value="";pass.value="";}
+ try{
+  const response=await fetch(apiUrl("api/cloud-setup/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"endpoint"},body:JSON.stringify(payload),cache:"no-store"});
+  const result=await response.json();
+  if(!response.ok||result.prepared!==true)throw new Error("not_confirmed");
+  showMessage("setup-endpoint-message",save?l({de:"Ursprünglicher Endpunkt gesichert. Keine Schreibzugriffe.",en:"Original endpoint saved. No writes.",fr:"Connexion initiale sauvegardée. Aucune écriture.",es:"Conexión original guardada. Sin escrituras.",nl:"Oorspronkelijk endpoint opgeslagen. Geen schrijfacties."}):l({de:"Lokaler Endpunkt stimmt mit Sicherung überein. Wiederherstellung noch nicht freigegeben.",en:"Local endpoint matches backup. Recovery not authorized.",fr:"Connexion locale conforme. Récupération non autorisée.",es:"Conexión local coincide. Recuperación no autorizada.",nl:"Lokaal endpoint komt overeen. Herstel niet toegestaan."}));
+ }catch(_error){showMessage("setup-endpoint-message",l({de:"Endpunktdiagnose nicht bestätigt. Keine Änderungen am Gerät.",en:"Endpoint diagnostic not confirmed. No device changes.",fr:"Diagnostic non confirmé. Aucune modification.",es:"Diagnóstico no confirmado. Sin cambios.",nl:"Diagnose niet bevestigd. Geen apparaatwijzigingen."}),"error");}
+ finally{buttons.forEach(b=>b.disabled=false);}
+}
+document.getElementById("setup-save-endpoint").addEventListener("click",()=>endpointDiagnostic("prepare"));
+document.getElementById("setup-local-check").addEventListener("click",()=>endpointDiagnostic("local-check"));
+
 document.getElementById("setup-report").addEventListener("click",()=>{
   if(!setupReport)return;
   const href=URL.createObjectURL(new Blob([JSON.stringify(setupReport,null,2)],{type:"application/json"}));
@@ -1932,6 +1961,35 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                     self._send_json(result)
             except (SupervisorConfigError, ValueError, OSError, TypeError):
                 self._send_json({"error": "Broker setup not confirmed"}, HTTPStatus.CONFLICT)
+            finally:
+                _CLOUD_SETUP_LOCK.release()
+            return
+
+        if path.endswith(("/api/cloud-setup/prepare", "/api/cloud-setup/local-check")):
+            if self.headers.get("X-GroBro-Setup") != "endpoint" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
+                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
+                return
+            serial = payload.get("serial")
+            from grobro.cloud_setup.portal import SERIAL
+            if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
+                self._send_json({"error": "Invalid serial"}, HTTPStatus.BAD_REQUEST)
+                return
+            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
+                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
+                return
+            try:
+                if path.endswith("/prepare"):
+                    from grobro.cloud_setup.endpoint_journal import prepare_cloud_endpoint
+                    username, password = payload.get("username"), payload.get("password")
+                    if not isinstance(username, str) or not isinstance(password, str) or not 1 <= len(username) <= 256 or not 1 <= len(password) <= 1024:
+                        raise ValueError("Invalid credentials")
+                    result = prepare_cloud_endpoint(username, password, serial, confirmed=True)
+                else:
+                    from grobro.broker.status import local_recovery_preflight
+                    result = local_recovery_preflight(serial)
+                self._send_json(result)
+            except (RuntimeError, ValueError, OSError, TypeError, KeyError):
+                self._send_json({"error": "Endpoint diagnostic not confirmed", "writes_performed": False}, HTTPStatus.CONFLICT)
             finally:
                 _CLOUD_SETUP_LOCK.release()
             return
