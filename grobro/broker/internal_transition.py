@@ -146,3 +146,20 @@ def preview_internal_cleanup(*, directory=None):
     if base != os.getenv("HA_BASE_TOPIC", "homeassistant"):
         raise ValueError("Discovery prefix changed")
     return preview_migration_cleanup(old, new, base_topic=base, directory=directory)
+
+
+def switch_ha_broker(*, target, confirmed=False, directory=None):
+    """Single explicit action for existing installations; retain all safety checks.
+
+    The caller does not need to operate separate preparation buttons. HA Core
+    must still be reconfigured explicitly; no other MQTT clients are migrated.
+    """
+    if confirmed is not True or target not in {"builtin", "external"}:
+        raise ValueError("Explicit broker transition confirmation required")
+    from grobro.broker.migration_runtime import migration_status
+    current = snapshot()
+    if current["target_mode"] == target:
+        return {"mode": target, "restart_required": False, "cleanup_allowed": False}
+    if target == "builtin" and migration_status(directory=directory)["stage"] == "idle":
+        prepare_internal_transition(confirmed=True, directory=directory)
+    return change_internal_transition(target=target, confirmed=True, directory=directory)
