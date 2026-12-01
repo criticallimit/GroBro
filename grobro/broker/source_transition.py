@@ -1,5 +1,6 @@
 """Opt-in source-only transition; never change the Home Assistant MQTT target."""
 import os
+from grobro.serials import required_device_allowlist
 
 from grobro.broker.status import snapshot
 from grobro.ha.supervisor_config import _addon_info, save_addon_options
@@ -20,6 +21,7 @@ def activate_device_broker(*, confirmed=False):
         raise ValueError("External source mode required")
     if options.get("HA_BROKER", "external") != status["target_mode"] or not status["target_connected"]:
         raise ValueError("Existing HA target must be connected")
+    required_device_allowlist(options.get("DEVICE_BROKER_ALLOW", ""))
     internal_port = int(os.getenv("DEVICE_BROKER_PORT", "7006"))
     mapping = info.get("network")
     port = mapping.get(f"{internal_port}/tcp") if isinstance(mapping, dict) else None
