@@ -136,3 +136,46 @@ def test_multiple_addresses_require_choice():
                               {"network": {"7006/tcp": 7006}}, BROKER)
     assert result["reason"] == "address_selection_required"
     assert not result["ready"]
+
+
+@pytest.fixture
+def migration_inputs():
+    return (
+        {"serial": "0PVP123456", "family": "noah", "status": "candidate", "type_confirmed": True},
+        {"host": "mqtt.growatt.com", "port": 7006},
+        {"host": "192.168.1.4", "port": 7006, "ready": True},
+    )
+
+
+def test_migration_proposal_is_not_executable(migration_inputs):
+    from grobro.cloud_setup.migration import plan_migration
+
+    plan = plan_migration(*migration_inputs)
+    assert plan["reason"] == "live_validation_required"
+    assert plan["operations"] == [{"register": 17, "value": "192.168.1.4"}]
+    assert not plan["allowed"]
+
+
+@pytest.mark.parametrize("index,changes,reason", [
+    (0, {"known_locally": True}, "not_new_supported_device"),
+    (0, {"record_kind": "inverter"}, "logger_identity_requires_validation"),
+    (0, {"is_gateway": True}, "logger_identity_requires_validation"),
+    (0, {"family": "neo"}, "unverified_model"),
+    (0, {"type_confirmed": False}, "unverified_model"),
+    (0, {"inverter_lookup_failed": True}, "incomplete_inventory"),
+    (1, {"host": "192.168.1.4"}, "already_target"),
+    (1, {"host": "192.168.1.5"}, "existing_nonstandard_destination"),
+    (1, {"port": 1883}, "non_atomic_port_change"),
+    (1, {"port": None}, "readback_required"),
+    (2, {"ready": False}, "broker_not_ready"),
+    (2, {"host": "8.8.8.8"}, "invalid_destination"),
+    (2, {"port": True}, "invalid_destination"),
+])
+def test_migration_blockers(migration_inputs, index, changes, reason):
+    from grobro.cloud_setup.migration import plan_migration
+
+    migration_inputs[index].update(changes)
+    plan = plan_migration(*migration_inputs)
+    assert plan["reason"] == reason
+    assert not plan["allowed"]
+    assert plan["operations"] == []
