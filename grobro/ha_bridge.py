@@ -89,6 +89,7 @@ if __name__ == "__main__":
     ha_client = ha.Client(HA_MQTT_CONFIG)
     grobro_client = grobro.Client(GROBRO_MQTT_CONFIG, FORWARD_MQTT_CONFIG)
     wire_clients(ha_client, grobro_client)
+    grobro_client.set_external_publish(ha_client._client.publish)
 
     ingress_server = start_battery_ingress_server()
     try:
