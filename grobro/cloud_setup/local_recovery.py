@@ -54,17 +54,22 @@ def execute_local_recovery(source, serial, *, confirmed=False, directory=None):
     Local packet acceptance does not prove that the original broker is reached.
     """
     from grobro.cloud_setup.endpoint_journal import reserve_endpoint_attempt
-    from grobro.model.mqtt_config import publish_succeeded
+    from grobro.broker.transport import BuiltinTransport
+    from grobro.grobro.builder import build_config_write_packet
     if confirmed is not True:
         raise ValueError("Explicit experimental recovery confirmation required")
     plan = read_recovery_plan(serial, directory=directory)
     result = verify_local_endpoint(source, plan)
     if result.get("endpoint_matches_target") is not True:
         raise ValueError("Current local endpoint not verified")
+    identity = result.get("connection_identity")
+    if not isinstance(source._client, BuiltinTransport) or not isinstance(identity, tuple) or len(identity) != 2:
+        raise ValueError("Verified local session required")
+    packet = build_config_write_packet(serial, 17, plan["previous"]["host"])
     reserve_endpoint_attempt(serial, "recovery", directory=directory)
     accepted = False
     try:
-        accepted = publish_succeeded(source.send_config_message(serial, 17, plan["previous"]["host"]))
+        accepted = source._client.broker.publish_to_session(f"s/33/{serial}", packet, identity)
     except (RuntimeError, ValueError, OSError):
         pass
     return {**evaluate_recovery_result(plan, dispatch_accepted=accepted),
