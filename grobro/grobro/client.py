@@ -225,24 +225,31 @@ class Client:
     _forward_mqtt_config: model.MQTTConfig
 
     def __init__(self, grobro_mqtt: MQTTConfig, forward_mqtt: MQTTConfig):
-        LOG.info(
-            "Starting Better GroBro MQTT connection to %s:%s",
-            grobro_mqtt.host,
-            grobro_mqtt.port,
-        )
-        client_id_suffix = os.getenv("MQTT_CLIENT_SUFFIX", "")
-        client_id = f"grobro-grobro{('-' + client_id_suffix) if client_id_suffix else ''}"
+        broker_mode = os.getenv("DEVICE_BROKER", "external").strip().lower()
+        if broker_mode == "builtin":
+            from grobro.broker.transport import BuiltinTransport
+            self._client = BuiltinTransport()
+        elif broker_mode == "external":
+            LOG.info(
+                "Starting Better GroBro MQTT connection to %s:%s",
+                grobro_mqtt.host,
+                grobro_mqtt.port,
+            )
+            client_id_suffix = os.getenv("MQTT_CLIENT_SUFFIX", "")
+            client_id = f"grobro-grobro{('-' + client_id_suffix) if client_id_suffix else ''}"
 
-        self._client = mqtt.Client(
-            client_id=client_id,
-            callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
-            protocol=mqtt.MQTTv5,
-        )
+            self._client = mqtt.Client(
+                client_id=client_id,
+                callback_api_version=mqtt.CallbackAPIVersion.VERSION2,
+                protocol=mqtt.MQTTv5,
+            )
 
-        if grobro_mqtt.username:
-            self._client.username_pw_set(grobro_mqtt.username, grobro_mqtt.password)
-        grobro_mqtt.configure_tls(self._client)
-        self._client.connect_async(grobro_mqtt.host, grobro_mqtt.port, 60)
+            if grobro_mqtt.username:
+                self._client.username_pw_set(grobro_mqtt.username, grobro_mqtt.password)
+            grobro_mqtt.configure_tls(self._client)
+            self._client.connect_async(grobro_mqtt.host, grobro_mqtt.port, 60)
+        else:
+            raise ValueError("DEVICE_BROKER must be external or builtin")
         self._client.on_message = self.__on_message
         self._client.on_connect = self.__on_connect
         self._client.on_connect_fail = self.__on_connect_fail
@@ -270,6 +277,12 @@ class Client:
         self._config_ack_tracking_disabled: set[str] = set()
         self._pending_config_lock = threading.Lock()
         self._config_write_readback_timers: dict[tuple[str, int], threading.Timer] = {}
+
+    def set_external_publish(self, publish):
+        """Route non-device publications through the HA broker in builtin mode."""
+        from grobro.broker.transport import BuiltinTransport
+        if isinstance(self._client, BuiltinTransport):
+            self._client.external_publish = publish
 
     def start(self):
         LOG.debug("GroBro: Start")
