@@ -1096,6 +1096,8 @@ document.getElementById("migration-status-check").addEventListener("click",async
    message+=" "+l({de:"Gesicherte Topics",en:"Backed-up topics",fr:"Topics sauvegardés",es:"Temas respaldados",nl:"Opgeslagen topics"})+": "+Number(data.observed_count||0)+". ";
    message+=l({de:"Entitäten",en:"Entities",fr:"Entités",es:"Entidades",nl:"Entiteiten"})+": "+Number(data.entity_count||0)+". ";
    if(data.entity_check)message+=l({de:"Nicht verfügbare Entitäten",en:"Unavailable entities",fr:"Entités indisponibles",es:"Entidades no disponibles",nl:"Niet beschikbare entiteiten"})+": "+Number(data.entity_check.unavailable_count||0)+". ";
+   if(data.telemetry_check)message+=l({de:"Geräte mit neuen Messwerten",en:"Devices with fresh measurements",fr:"Appareils avec nouvelles mesures",es:"Dispositivos con nuevas mediciones",nl:"Apparaten met nieuwe metingen"})+": "+Number(data.telemetry_check.observed_count)+"/"+Number(data.telemetry_check.expected_count)+". ";
+
    message+=l({de:"Bereinigung gesperrt.",en:"Cleanup blocked.",fr:"Nettoyage bloqué.",es:"Limpieza bloqueada.",nl:"Opschoning geblokkeerd."});
   }
   showMessage("migration-status-result",message);
@@ -1833,11 +1835,11 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
                 return
             try:
-                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_transition, change_internal_transition
+                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_telemetry, change_internal_transition
                 if path.endswith("/prepare"):
                     result = prepare_internal_transition(confirmed=True)
                 elif path.endswith("/verify"):
-                    result = verify_internal_transition()
+                    result = verify_internal_telemetry()
                 else:
                     result = change_internal_transition(target="builtin" if path.endswith("/activate") else "external", confirmed=True)
                 self._send_json(result)
