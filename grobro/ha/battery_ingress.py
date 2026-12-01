@@ -501,6 +501,8 @@ _INDEX_HTML = r"""<!doctype html>
       <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
       <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary">Internen Broker anmelden</button></div>
       <div id="broker-auto-result" class="status" hidden role="status"></div>
+      <div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button></div>
+      <div id="migration-status-result" class="status" hidden role="status"></div>
     </div>
     <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
@@ -1075,6 +1077,31 @@ async function brokerSetupAction(action){
 }
 document.getElementById("broker-auto-apply").addEventListener("click",()=>brokerSetupAction("apply"));
 document.getElementById("broker-auto-register").addEventListener("click",()=>brokerSetupAction("register"));
+document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",()=>{
+ document.getElementById("migration-status-check").textContent=l({de:"Migrationsstatus prüfen",en:"Check migration status",fr:"Vérifier la migration",es:"Comprobar migración",nl:"Migratiestatus controleren"});
+});
+document.getElementById("migration-status-check").addEventListener("click",async()=>{
+ const button=document.getElementById("migration-status-check");button.disabled=true;
+ try{
+  const response=await fetch(apiUrl("api/broker-migration/status"),{cache:"no-store"});
+  if(!response.ok)throw new Error("status");
+  const data=await response.json();
+  const labels={
+    idle:{de:"Keine Migration vorbereitet.",en:"No migration prepared.",fr:"Aucune migration préparée.",es:"No hay migración preparada.",nl:"Geen migratie voorbereid."},
+    prepared:{de:"Sicherung vorbereitet. Neue Verbindung noch nicht bestätigt.",en:"Backup prepared. New route not confirmed.",fr:"Sauvegarde préparée. Nouvelle connexion non confirmée.",es:"Copia preparada. Nueva conexión sin confirmar.",nl:"Back-up voorbereid. Nieuwe verbinding niet bevestigd."},
+    route_observed:{de:"Neuer Kommunikationsweg beobachtet. Weitere Prüfungen erforderlich.",en:"New route observed. Further checks required.",fr:"Nouvelle connexion observée. Autres contrôles nécessaires.",es:"Nueva conexión observada. Faltan comprobaciones.",nl:"Nieuwe verbinding waargenomen. Verdere controles nodig."}
+  };
+  let message=l(labels[data.stage]||labels.idle);
+  if(data.stage!=="idle"){
+   message+=" "+l({de:"Gesicherte Topics",en:"Backed-up topics",fr:"Topics sauvegardés",es:"Temas respaldados",nl:"Opgeslagen topics"})+": "+Number(data.observed_count||0)+". ";
+   message+=l({de:"Entitäten",en:"Entities",fr:"Entités",es:"Entidades",nl:"Entiteiten"})+": "+Number(data.entity_count||0)+". ";
+   if(data.entity_check)message+=l({de:"Nicht verfügbare Entitäten",en:"Unavailable entities",fr:"Entités indisponibles",es:"Entidades no disponibles",nl:"Niet beschikbare entiteiten"})+": "+Number(data.entity_check.unavailable_count||0)+". ";
+   message+=l({de:"Bereinigung gesperrt.",en:"Cleanup blocked.",fr:"Nettoyage bloqué.",es:"Limpieza bloqueada.",nl:"Opschoning geblokkeerd."});
+  }
+  showMessage("migration-status-result",message);
+ }catch(_error){showMessage("migration-status-result",l({de:"Migrationsstatus nicht verfügbar.",en:"Migration status unavailable.",fr:"État de migration indisponible.",es:"Estado de migración no disponible.",nl:"Migratiestatus niet beschikbaar."}),"error");}
+ finally{button.disabled=false;}
+});
 function updateBrokerFields(){
   const groups=[
     ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
@@ -1668,6 +1695,15 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/broker-migration/status"):
+            from grobro.broker.migration_runtime import migration_status
+            try:
+                result = migration_status()
+            except (OSError, ValueError, KeyError, TypeError):
+                self._send_json({"error": "Migration status unavailable"}, HTTPStatus.CONFLICT)
+                return
+            self._send_json(result)
+            return
         if path.endswith("/api/broker-auto"):
             from grobro.broker.auto import inspect_environment
             self._send_json(inspect_environment())
