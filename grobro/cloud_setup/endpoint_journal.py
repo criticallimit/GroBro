@@ -13,6 +13,7 @@ from grobro.cloud_setup.discovery import classify_devices, known_local_serials
 from grobro.cloud_setup.endpoint import discover_broker_endpoint
 from grobro.cloud_setup.migration import plan_migration
 from grobro.cloud_setup.portal import portal_session, SERIAL
+from grobro.serials import required_device_allowlist
 
 _LOCK = threading.RLock()
 
@@ -23,6 +24,8 @@ def prepare_cloud_endpoint(username, password, serial, *, confirmed=False, direc
     if not isinstance(serial, str) or not SERIAL.fullmatch(serial):
         raise ValueError("Invalid logger serial")
     with _LOCK:
+        if serial.upper() not in required_device_allowlist(os.getenv("DEVICE_BROKER_ALLOW", "")):
+            raise ValueError("Device is not admitted by the running broker")
         broker = discover_broker_endpoint()
         if broker.get("ready") is not True:
             raise ValueError("Internal device broker not ready")
@@ -152,6 +155,8 @@ def execute_cloud_endpoint(username, password, serial, *, confirmed=False, direc
         root = Path(directory) if directory is not None else Path.cwd() / "cloud_migration"
         if (root / (serial + ".migration.attempt")).exists() or (root / (serial + ".recovery.attempt")).exists():
             raise ValueError("Endpoint operation already attempted; inspect the device manually")
+        if serial.upper() not in required_device_allowlist(os.getenv("DEVICE_BROKER_ALLOW", "")):
+            raise ValueError("Device is not admitted by the running broker")
         broker = discover_broker_endpoint()
         if broker.get("ready") is not True or {"host": broker.get("host"), "port": broker.get("port")} != saved["target"]:
             raise ValueError("Prepared broker endpoint no longer available")
