@@ -1,0 +1,67 @@
+"""Read-only comparison of authorized cloud loggers with local inventory."""
+from pathlib import Path
+
+from grobro.cloud_setup.portal import PortalError, portal_session
+from grobro.ha.battery_position import load_battery_ui_state
+from grobro.ha.device_inventory import get_device_inventory
+from grobro.model.device_family import get_device_family
+
+
+def known_local_serials():
+    """Include sleeping and previously configured devices, not just live telemetry."""
+    serials = {
+        str(item["device_id"]).upper()
+        for item in get_device_inventory()
+        if item.get("device_id")
+    }
+    serials.update(
+        str(item["device_id"]).upper()
+        for item in load_battery_ui_state().get("devices", [])
+        if item.get("device_id")
+    )
+    for file in Path.cwd().glob("config_*.json"):
+        serial = file.stem.removeprefix("config_")
+        if get_device_family(serial.upper()):
+            serials.add(serial.upper())
+    return serials
+
+
+def classify_devices(devices, local_serials):
+    known = {serial.upper() for serial in local_serials}
+    result = []
+    for device in devices:
+        serial = device["serial"]
+        family = get_device_family(serial.upper())
+        supported = bool(family and family.key in {"noah", "nexa"})
+        reported_type = device.get("device_type", "")
+        # Known numeric model codes are independent of the serial prefix.
+        # Unknown codes are not sufficient evidence to enable configuration writes.
+        type_confirmed = bool(family and reported_type == {"noah": "61", "nexa": "72"}.get(family.key))
+        result.append({
+            **device,
+            "family": family.key if family else "unknown",
+            "known_locally": serial.upper() in known,
+            "supported_family": supported,
+            "type_confirmed": type_confirmed,
+            "status": "already_known" if serial.upper() in known else
+                      "candidate" if supported else "unsupported",
+            "write_enabled": False,
+        })
+    return sorted(result, key=lambda item: (item["status"] != "candidate", item["serial"]))
+
+
+def discover_account(username, password, *, read_endpoints=False):
+    """Discover only devices associated with this authenticated account.
+
+    Endpoint reading is explicit and limited to new supported devices. An
+    individual failed read must not hide the rest of the account inventory.
+    """
+    with portal_session(username, password) as portal:
+        devices = classify_devices(portal.list_devices(), known_local_serials())
+        for device in devices:
+            if read_endpoints and device["status"] == "candidate":
+                try:
+                    device["endpoint"] = portal.read_endpoint(device["serial"])
+                except PortalError:
+                    device["endpoint_error"] = "read_failed"
+        return devices
