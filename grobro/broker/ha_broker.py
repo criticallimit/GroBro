@@ -23,7 +23,7 @@ def internal_credentials():
 
 
 @contextmanager
-def managed_ha_broker():
+def managed_ha_broker(*, host="0.0.0.0", port=1883):
     if not internal_enabled():
         yield
         return
@@ -44,7 +44,7 @@ def managed_ha_broker():
         password_file.unlink(missing_ok=True)
         raise
     config_file.write_text(
-        "listener 1883 0.0.0.0\n"
+        f"listener {port} {host}\n"
         "allow_anonymous false\n"
         f"password_file {password_file}\n"
         "persistence true\n"
@@ -61,7 +61,7 @@ def managed_ha_broker():
             if process.poll() is not None:
                 raise RuntimeError("Internal HA broker exited during startup")
             try:
-                with socket.create_connection(("127.0.0.1", 1883), timeout=0.25):
+                with socket.create_connection(("127.0.0.1", port), timeout=0.25):
                     break
             except OSError:
                 if time.monotonic() >= deadline:
