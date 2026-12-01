@@ -1184,7 +1184,7 @@ function updateBrokerFields(){
   ];
   for(const [mode,internal,external,helpId,help] of groups){
     const builtin=document.getElementById("cfg-"+mode).value==="builtin";
-    for(const [keys,hide] of [[internal,!builtin],[external,builtin]]){
+    for(const [keys,hide] of [[internal.filter(key=>key!=="DEVICE_BROKER_ALLOW"),!builtin],[external,builtin]]){
       for(const key of keys){
         const field=document.getElementById("cfg-"+key)?.closest(".field");
         if(field)field.hidden=hide;
