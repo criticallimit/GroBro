@@ -47,6 +47,8 @@ def capture_noah_mqtt_traffic(
     qos: int | None = None,
     retain: bool | None = None,
     forwarded_for: str | None = None,
+    publish_rc: int | None = None,
+    publish_mid: int | None = None,
 ) -> None:
     """Append one exact NOAH MQTT packet to the passive traffic log."""
     if not REGISTER_DEBUG or not uses_noah_protocol(str(device_id)):
@@ -80,6 +82,13 @@ def capture_noah_mqtt_traffic(
             "decoded_msg_type_offset6": clear_type6,
             "decoded_interpretation": interpretation,
         }
+        if direction == "grobro_to_cloud":
+            record["publish_rc"] = publish_rc
+            record["publish_mid"] = publish_mid
+            record["publish_status"] = (
+                "accepted_by_client" if publish_rc == 0 else
+                "rejected_by_client" if publish_rc is not None else "unknown"
+            )
         path = os.path.join(REGISTER_DEBUG_DIR, "noah_mqtt_traffic.jsonl")
         append_lines(path, json.dumps(record, separators=(",", ":")) + "\n")
     except (OSError, TypeError, ValueError, struct.error) as exc:

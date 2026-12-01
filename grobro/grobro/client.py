@@ -1182,6 +1182,22 @@ class Client:
                     rc = None
             if rc == mqtt.MQTT_ERR_SUCCESS:
                 cloud_status.sent()
+            # Keep diagnostics outside the forwarding decision and never retry a packet here.
+            if NOAH_TRAFFIC_CAPTURE_ENABLED and model.uses_noah_protocol(client_id):
+                try:
+                    capture_noah_mqtt_traffic(
+                        device_id=client_id,
+                        direction="grobro_to_cloud",
+                        topic=topic,
+                        payload=payload,
+                        decoded=parser.unscramble(payload),
+                        qos=qos,
+                        retain=retain,
+                        publish_rc=int(rc) if isinstance(rc, int) else None,
+                        publish_mid=getattr(result, "mid", None),
+                    )
+                except Exception:
+                    LOG.debug("Cloud outbound diagnostic capture failed", exc_info=True)
 
     # Setup Growatt MQTT broker using Robert Zaage's synchronous sequence.
     def __connect_to_growatt_server(self, client_id):
