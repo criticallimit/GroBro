@@ -10,7 +10,7 @@ from grobro.broker.transport import BuiltinTransport
 
 @pytest.fixture
 def transport(monkeypatch):
-    monkeypatch.delenv("DEVICE_BROKER_ALLOW", raising=False)
+    monkeypatch.setenv("DEVICE_BROKER_ALLOW", "DEVICE1234")
     monkeypatch.delenv("DEVICE_BROKER_PORT", raising=False)
     with patch("grobro.broker.transport.certificate_files", return_value=("cert", "key")), patch(
         "grobro.broker.transport.server_context"
@@ -95,3 +95,12 @@ def test_incoming_device_payload_preserved(transport):
     assert message.topic == "c/33/DEVICE1234"
     assert message.payload == b"raw"
     assert message.properties is None
+
+
+@pytest.mark.parametrize("value", ["", " ", "*", "ABC", "0PVP123456,#"])
+def test_builtin_transport_requires_explicit_allowlist(monkeypatch, value):
+    monkeypatch.setenv("DEVICE_BROKER_ALLOW", value)
+    with patch("grobro.broker.transport.certificate_files") as cert:
+        with pytest.raises(ValueError, match="allowlist"):
+            BuiltinTransport()
+        cert.assert_not_called()
