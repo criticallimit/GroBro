@@ -497,6 +497,7 @@ _INDEX_HTML = r"""<!doctype html>
   <section id="tab-mqtt" class="tab">
     <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
+      <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
         <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
         <p id="device-broker-help" class="field full help" hidden></p>
@@ -512,6 +513,7 @@ _INDEX_HTML = r"""<!doctype html>
     </div>
     <div class="card">
       <h2>Home Assistant / Ziel-MQTT</h2>
+      <div class="cloud-leds" role="status"><span><i id="target-broker-led" class="cloud-led"></i><b id="target-broker-status">–</b></span></div>
       <div class="grid">
         <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
         <p id="ha-broker-help" class="field full help" hidden></p>
@@ -587,7 +589,7 @@ _INDEX_HTML = r"""<!doctype html>
 
 <script>
 const AUTO="__auto__", EMPTY="__empty__";
-let batteryState=null, configState=null, configBaseline=null, currentLang="de", logTimer=null, logFollowTail=true, logLastText=null;
+let batteryState=null, configState=null, configBaseline=null, currentLang="de", brokerTimer=null, brokerRequestActive=false, logTimer=null, logFollowTail=true, logLastText=null;
 const TEXTS={
   en:{
     "Konfiguration und Batterie-Zuordnung":"Configuration and battery assignment","Zurück zum Add-on":"Back to add-on",
@@ -758,6 +760,11 @@ function activateTab(name){
     logTimer=setInterval(()=>loadLogs().catch(()=>{}),5000);
   }
   if(name==="cloud")loadCloudStatus().catch(()=>{});
+  if(brokerTimer){clearInterval(brokerTimer);brokerTimer=null;}
+  if(name==="mqtt"){
+    loadBrokerStatus();
+    brokerTimer=setInterval(loadBrokerStatus,5000);
+  }
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -1044,6 +1051,38 @@ function collectConfigChanges(){
   if(configBaseline===null)throw new Error("Konfiguration konnte nicht geladen werden");
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
+}
+function renderBrokerStatus(state){
+  const words={
+    connected:l({de:"Verbunden",en:"Connected",fr:"Connecté",es:"Conectado",nl:"Verbonden"}),
+    active:l({de:"Aktiv",en:"Active",fr:"Actif",es:"Activo",nl:"Actief"}),
+    disconnected:l({de:"Nicht verbunden",en:"Disconnected",fr:"Déconnecté",es:"Desconectado",nl:"Niet verbonden"}),
+    unknown:l({de:"Status unbekannt",en:"Status unknown",fr:"État inconnu",es:"Estado desconocido",nl:"Status onbekend"}),
+    internal:l({de:"Intern",en:"Internal",fr:"Interne",es:"Interno",nl:"Intern"}),
+    external:l({de:"Extern",en:"External",fr:"Externe",es:"Externo",nl:"Extern"})
+  };
+  for(const side of ["source","target"]){
+    const connected=state?.[side+"_connected"];
+    const mode=state?.[side+"_mode"];
+    const status=connected===true?(side==="source"&&mode==="builtin"?words.active:words.connected):connected===false?words.disconnected:words.unknown;
+    document.getElementById(side+"-broker-led").className="cloud-led"+(connected===true?" ok":connected===false?" off":"");
+    document.getElementById(side+"-broker-status").textContent=(mode==="builtin"?words.internal+" · ":mode==="external"?words.external+" · ":"")+status;
+  }
+  const count=document.getElementById("source-broker-count");
+  count.hidden=!(state?.source_mode==="builtin"&&state.source_connected===true&&Number.isInteger(state.connected_devices));
+  count.textContent=count.hidden?"":l({de:"Verbundene Geräte",en:"Connected devices",fr:"Appareils connectés",es:"Dispositivos conectados",nl:"Verbonden apparaten"})+": "+state.connected_devices;
+}
+async function loadBrokerStatus(){
+  if(brokerRequestActive)return;
+  brokerRequestActive=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),4000);
+  try{
+    const response=await fetch(apiUrl("api/broker-status"),{cache:"no-store",signal:controller.signal});
+    if(!response.ok)throw new Error("Broker status unavailable");
+    renderBrokerStatus(await response.json());
+  }catch(error){renderBrokerStatus(null);}
+  finally{clearTimeout(timeout);brokerRequestActive=false;}
 }
 async function loadCloudStatus(){
   const r=await fetch(apiUrl("api/cloud-status"),{cache:"no-store"});
@@ -1500,6 +1539,10 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/broker-status"):
+            from grobro.broker.status import snapshot
+            self._send_json(snapshot())
+            return
         if path.endswith("/api/cloud-status"):
             from grobro.grobro.client import _current_cloud_policy
             self._send_json(cloud_status_snapshot(enabled=_current_cloud_policy().enabled))
