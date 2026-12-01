@@ -29,11 +29,15 @@ _ALLOWED_OPTIONS = {
     "SOURCE_MQTT_HOST",
     "SOURCE_MQTT_PORT",
     "SOURCE_MQTT_TLS",
+    "SOURCE_MQTT_TLS_VERIFY",
+    "SOURCE_MQTT_CA_FILE",
     "SOURCE_MQTT_USER",
     "SOURCE_MQTT_PASS",
     "TARGET_MQTT_HOST",
     "TARGET_MQTT_PORT",
     "TARGET_MQTT_TLS",
+    "TARGET_MQTT_TLS_VERIFY",
+    "TARGET_MQTT_CA_FILE",
     "TARGET_MQTT_USER",
     "TARGET_MQTT_PASS",
     "MQTT_CLIENT_SUFFIX",
@@ -66,11 +70,15 @@ _DEFAULTS = {
     "SOURCE_MQTT_HOST": "homeassistant.local",
     "SOURCE_MQTT_PORT": 7006,
     "SOURCE_MQTT_TLS": True,
+    "SOURCE_MQTT_TLS_VERIFY": False,
+    "SOURCE_MQTT_CA_FILE": "",
     "SOURCE_MQTT_USER": "",
     "SOURCE_MQTT_PASS": "",
     "TARGET_MQTT_HOST": "homeassistant.local",
     "TARGET_MQTT_PORT": 1883,
     "TARGET_MQTT_TLS": False,
+    "TARGET_MQTT_TLS_VERIFY": False,
+    "TARGET_MQTT_CA_FILE": "",
     "TARGET_MQTT_USER": "",
     "TARGET_MQTT_PASS": "",
     "MQTT_CLIENT_SUFFIX": "",
@@ -386,6 +394,11 @@ def save_addon_options(raw_changes: dict) -> dict:
                 raise SupervisorConfigError("Interner HA-Broker benötigt gültige Zugangsdaten")
         if merged.get("DEVICE_BROKER") == "builtin" and bool(merged.get("DEVICE_BROKER_CERT")) != bool(merged.get("DEVICE_BROKER_KEY")):
             raise SupervisorConfigError("TLS-Zertifikat und Schlüssel gemeinsam angeben")
+        for prefix in ("SOURCE", "TARGET"):
+            if merged.get(f"{prefix}_MQTT_TLS_VERIFY") and not merged.get(f"{prefix}_MQTT_TLS", _DEFAULTS[f"{prefix}_MQTT_TLS"]):
+                raise SupervisorConfigError("MQTT TLS verification requires TLS")
+            if merged.get(f"{prefix}_MQTT_CA_FILE") and not merged.get(f"{prefix}_MQTT_TLS_VERIFY"):
+                raise SupervisorConfigError("MQTT CA file requires TLS verification")
         _supervisor_request(
             "POST",
             "/addons/self/options",
