@@ -396,6 +396,12 @@ def save_addon_options(raw_changes: dict, *, allow_mode_transition: bool = True)
             password = merged.get("HA_BROKER_PASS", "")
             if not user or not password or ":" in user or any(c in user + password for c in "\r\n\x00"):
                 raise SupervisorConfigError("Interner HA-Broker benötigt gültige Zugangsdaten")
+        if merged.get("DEVICE_BROKER") == "builtin":
+            from grobro.serials import required_device_allowlist
+            try:
+                required_device_allowlist(merged.get("DEVICE_BROKER_ALLOW", ""))
+            except ValueError as exc:
+                raise SupervisorConfigError(str(exc)) from exc
         if merged.get("DEVICE_BROKER") == "builtin" and bool(merged.get("DEVICE_BROKER_CERT")) != bool(merged.get("DEVICE_BROKER_KEY")):
             raise SupervisorConfigError("TLS-Zertifikat und Schlüssel gemeinsam angeben")
         for prefix in ("SOURCE", "TARGET"):
