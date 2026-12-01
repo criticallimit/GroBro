@@ -15,6 +15,7 @@ from grobro.broker.entity_continuity import capture_entities, compare_entities
 from grobro.ha.registry_reader import read_entity_registry, read_entity_states
 from grobro.broker.ha_route_probe import compare_ha_publish_routes
 from grobro.broker.telemetry_probe import observe_live_telemetry
+from grobro.broker.register_read_probe import observe_device_reads
 from grobro.broker.retain_backup import endpoint_identity, save_backup, validate_backup
 from grobro.broker.retain_snapshot import collect_retained, exact_topics
 
@@ -114,6 +115,7 @@ def migration_status(*, directory=None):
                 "entity_count": len(journal.get("entities_before", {})),
                 "entity_check": journal.get("entity_check"),
                 "telemetry_check": journal.get("telemetry_check"),
+                "readback_check": journal.get("readback_check"),
                 "cleanup_allowed": False}
 
 
@@ -136,6 +138,7 @@ def verify_migration_route(old_config, new_config, *, directory=None):
         journal["route_observed"] = False
         journal.pop("entity_check", None)
         journal.pop("telemetry_check", None)
+        journal.pop("readback_check", None)
         _write(root, journal)
         result = compare_ha_publish_routes(old_config, new_config)
         if result.get("route_verified") is True:
@@ -190,4 +193,8 @@ def verify_migration_telemetry(old_config, new_config, *, base_topic, directory=
             "reason": evidence["reason"],
         }
         _write(root, journal)
+        if evidence.get("verified") is True:
+            journal["readback_check"] = observe_device_reads(
+                new_config, base_topic=base_topic, serials=journal["serials"])
+            _write(root, journal)
         return migration_status(directory=root)
