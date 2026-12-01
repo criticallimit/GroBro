@@ -75,3 +75,31 @@ def test_confirmation_required(env):
     with pytest.raises(ValueError):
         journal.prepare_cloud_endpoint("user", "password", SERIAL, directory=env[2])
     env[1].list_devices.assert_not_called()
+
+
+def test_recovery_plan_without_cloud(env, monkeypatch):
+    prepare(env)
+    def unavailable(*a, **k):
+        pytest.fail("Recovery plan must not require cloud access")
+    monkeypatch.setattr(journal, "portal_session", unavailable)
+    result = journal.read_recovery_plan(SERIAL, directory=env[2])
+    assert result["previous"]["host"] == "mqtt.growatt.com"
+    assert result["operations"] == [{"register": 17, "value": "mqtt.growatt.com"}]
+    assert result["write_allowed"] is False
+    assert result["local_recovery_verified"] is False
+
+
+@pytest.mark.parametrize("field,value", [
+    ("serial", "0PVP999999"), ("family", "nexa"),
+    ("previous", {"host": "foreign.example", "port": 7006}),
+    ("target", {"host": "192.168.1.10", "port": 1883}),
+    ("target", {"host": "8.8.8.8", "port": 7006}),
+])
+def test_invalid_recovery_record_blocked(env, field, value):
+    prepare(env)
+    path = env[2] / (SERIAL + ".json")
+    record = json.loads(path.read_text())
+    record[field] = value
+    path.write_text(json.dumps(record))
+    with pytest.raises(ValueError):
+        journal.read_recovery_plan(SERIAL, directory=env[2])
