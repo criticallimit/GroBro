@@ -1097,6 +1097,8 @@ document.getElementById("migration-status-check").addEventListener("click",async
    message+=l({de:"Entitäten",en:"Entities",fr:"Entités",es:"Entidades",nl:"Entiteiten"})+": "+Number(data.entity_count||0)+". ";
    if(data.entity_check)message+=l({de:"Nicht verfügbare Entitäten",en:"Unavailable entities",fr:"Entités indisponibles",es:"Entidades no disponibles",nl:"Niet beschikbare entiteiten"})+": "+Number(data.entity_check.unavailable_count||0)+". ";
    if(data.telemetry_check)message+=l({de:"Geräte mit neuen Messwerten",en:"Devices with fresh measurements",fr:"Appareils avec nouvelles mesures",es:"Dispositivos con nuevas mediciones",nl:"Apparaten met nieuwe metingen"})+": "+Number(data.telemetry_check.observed_count)+"/"+Number(data.telemetry_check.expected_count)+". ";
+   if(data.readback_check)message+=l({de:"Geräte mit Registerantwort",en:"Devices with register response",fr:"Appareils avec réponse de registre",es:"Dispositivos con respuesta de registro",nl:"Apparaten met registerantwoord"})+": "+Number(data.readback_check.observed_count)+"/"+Number(data.readback_check.expected_count)+". ";
+
 
    message+=l({de:"Bereinigung gesperrt.",en:"Cleanup blocked.",fr:"Nettoyage bloqué.",es:"Limpieza bloqueada.",nl:"Opschoning geblokkeerd."});
   }
