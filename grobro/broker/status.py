@@ -38,3 +38,10 @@ def local_recovery_preflight(serial):
         raise ValueError("Device broker not initialized")
     from grobro.cloud_setup.local_recovery import prepare_local_recovery
     return prepare_local_recovery(_clients[0], serial, confirmed=True)
+
+
+def local_recovery_execute(serial):
+    if _clients is None:
+        raise ValueError("Device broker not initialized")
+    from grobro.cloud_setup.local_recovery import execute_local_recovery
+    return execute_local_recovery(_clients[0], serial, confirmed=True)
