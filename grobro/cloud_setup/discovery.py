@@ -49,30 +49,59 @@ def known_local_serials():
     return serials
 
 
+def classify_inverter(inverter, known):
+    serial = inverter["serial"].upper()
+    family = get_device_family(serial)
+    upstream = UPSTREAM_INVERTER_PREFIXES.get(serial[:3])
+    return {
+        **inverter,
+        "display_name": upstream or (family.display_name if family else "UNKNOWN"),
+        "family": family.key if family else "unknown",
+        "upstream_recognized": upstream is not None,
+        "known_locally": serial in known,
+        "write_enabled": False,
+    }
+
+
 def classify_devices(devices, local_serials):
     known = {serial.upper() for serial in local_serials}
     result = []
     for device in devices:
-        serial = device["serial"]
-        family = get_device_family(serial.upper())
-        upstream_name = UPSTREAM_INVERTER_PREFIXES.get(serial.upper()[:3])
+        serial = device["serial"].upper()
+        family = get_device_family(serial)
+        upstream_name = UPSTREAM_INVERTER_PREFIXES.get(serial[:3])
+        inverter_only = device.get("record_kind") == "inverter"
+        children = [classify_inverter(item, known) for item in device.get("inverters", [])]
+        # An existing inverter behind a logger protects the whole logger from
+        # migration. A generic logger's prefix alone cannot establish its model.
+        already_known = serial in known or any(item["known_locally"] for item in children)
+        models = sorted({item["display_name"] for item in children if item["display_name"] != "UNKNOWN"})
         supported = family is not None
         reported_type = str(device.get("device_type", "")).strip()
-        # Known numeric model codes are independent of the serial prefix.
-        # Unknown codes are not sufficient evidence to enable configuration writes.
         type_confirmed = bool(family and reported_type == {"noah": "61", "nexa": "72"}.get(family.key))
+        if already_known:
+            status = "already_known"
+        elif inverter_only:
+            status = "inverter_only"
+        elif supported:
+            status = "candidate"
+        elif upstream_name or any(item["upstream_recognized"] for item in children):
+            status = "upstream_only"
+        else:
+            status = "unsupported"
         result.append({
             **device,
             "family": family.key if family else "unknown",
             "display_name": family.display_name if family else upstream_name or "UNKNOWN",
-            "upstream_recognized": upstream_name is not None,
+            "inverters": children,
+            "inverter_models": models,
+            "upstream_recognized": upstream_name is not None or any(item["upstream_recognized"] for item in children),
             "upstream_inverter_family": upstream_name,
-            "is_gateway": bool(family and family.is_gateway),
-            "known_locally": serial.upper() in known,
+            "is_gateway": bool(family and family.is_gateway) or bool(children and any(item["serial"].upper() != serial for item in children)),
+            "known_locally": already_known,
             "supported_family": supported,
             "type_confirmed": type_confirmed,
-            "status": "already_known" if serial.upper() in known else
-                      "candidate" if supported else "upstream_only" if upstream_name else "unsupported",
+            "status": status,
             "write_enabled": False,
         })
     return sorted(result, key=lambda item: (item["status"] != "candidate", item["serial"]))
