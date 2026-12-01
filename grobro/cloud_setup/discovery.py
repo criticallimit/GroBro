@@ -19,10 +19,11 @@ def known_local_serials():
         for item in load_battery_ui_state().get("devices", [])
         if item.get("device_id")
     )
-    for file in Path.cwd().glob("config_*.json"):
-        serial = file.stem.removeprefix("config_")
-        if get_device_family(serial.upper()):
-            serials.add(serial.upper())
+    for prefix in ("config_", "gateway_"):
+        for file in Path.cwd().glob(f"{prefix}*.json"):
+            serial = file.stem.removeprefix(prefix)
+            if get_device_family(serial.upper()):
+                serials.add(serial.upper())
     return serials
 
 
@@ -32,14 +33,16 @@ def classify_devices(devices, local_serials):
     for device in devices:
         serial = device["serial"]
         family = get_device_family(serial.upper())
-        supported = bool(family and family.key in {"noah", "nexa"})
-        reported_type = device.get("device_type", "")
+        supported = family is not None
+        reported_type = str(device.get("device_type", "")).strip()
         # Known numeric model codes are independent of the serial prefix.
         # Unknown codes are not sufficient evidence to enable configuration writes.
         type_confirmed = bool(family and reported_type == {"noah": "61", "nexa": "72"}.get(family.key))
         result.append({
             **device,
             "family": family.key if family else "unknown",
+            "display_name": family.display_name if family else "UNKNOWN",
+            "is_gateway": bool(family and family.is_gateway),
             "known_locally": serial.upper() in known,
             "supported_family": supported,
             "type_confirmed": type_confirmed,
