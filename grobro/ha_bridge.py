@@ -11,6 +11,7 @@ import logging
 import os
 
 from grobro import grobro, ha, model
+from grobro.broker.status import bind_clients
 from grobro.broker.ha_broker import internal_enabled, internal_credentials, managed_ha_broker
 from grobro.grobro.signals import SignalHandler
 from grobro.ha.battery_ingress import start_battery_ingress_server
@@ -97,6 +98,7 @@ if __name__ == "__main__":
         wire_clients(ha_client, grobro_client)
         grobro_client.set_external_publish(ha_client._client.publish)
 
+        bind_clients(grobro_client, ha_client)
         ingress_server = start_battery_ingress_server()
         try:
             run_clients(ha_client, grobro_client, SignalHandler())
