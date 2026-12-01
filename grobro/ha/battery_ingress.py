@@ -562,6 +562,7 @@ _INDEX_HTML = r"""<!doctype html>
           <button id="raw-dump-download" type="button" class="secondary">Raw MQTT Dump herunterladen</button>
           <button id="raw-dump-archive-download" type="button" class="secondary">Raw MQTT Dump (alle Dateien) als ZIP</button>
           <button id="cloud-traffic-download" type="button" class="secondary">Cloud-Kommunikation als ZIP</button>
+          <button id="debug-clear" type="button" class="secondary" style="color:var(--danger)">Alle Debug-Dateien löschen</button>
         </div>
       </div>
       <p class="section-note">Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.</p>
@@ -596,7 +597,7 @@ const TEXTS={
     "TLS aktivieren":"Enable TLS","Home Assistant / Ziel-MQTT":"Home Assistant / target MQTT","Cloud-Weiterleitung":"Cloud forwarding",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Forward messages to/from Growatt Cloud","Konfigurationsfilter":"Configuration filter",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Block remotely initiated configuration messages","Log-Level":"Log level",
-    "Roh-Nachrichten speichern":"Store raw messages","Raw MQTT Dump aktivieren":"Enable raw MQTT dump","Dump-Verzeichnis":"Dump directory",
+    "Alle Debug-Dateien löschen":"Delete all debug files","Roh-Nachrichten speichern":"Store raw messages","Raw MQTT Dump aktivieren":"Enable raw MQTT dump","Dump-Verzeichnis":"Dump directory",
     "Register-Debug":"Register debug","Passiven Register-Debugger aktivieren":"Enable passive register debugger","Nur Änderungen":"Changes only",
     "Nach Erstwert nur Änderungen protokollieren":"After first value, log changes only","Maximales Register":"Maximum register",
     "Register-Debug-Verzeichnis":"Register debug directory","Nicht belegt":"Not occupied",
@@ -620,7 +621,7 @@ const TEXTS={
     "TLS aktivieren":"Activer TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT cible","Cloud-Weiterleitung":"Transfert cloud",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Transférer les messages vers/depuis Growatt Cloud","Konfigurationsfilter":"Filtre de configuration",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Bloquer les changements de configuration distants","Log-Level":"Niveau de journal",
-    "Roh-Nachrichten speichern":"Enregistrer les messages bruts","Raw MQTT Dump aktivieren":"Activer le dump MQTT brut","Dump-Verzeichnis":"Répertoire du dump",
+    "Alle Debug-Dateien löschen":"Supprimer tous les fichiers de débogage","Roh-Nachrichten speichern":"Enregistrer les messages bruts","Raw MQTT Dump aktivieren":"Activer le dump MQTT brut","Dump-Verzeichnis":"Répertoire du dump",
     "Register-Debug":"Débogage registres","Passiven Register-Debugger aktivieren":"Activer le débogueur passif des registres","Nur Änderungen":"Modifications uniquement",
     "Nach Erstwert nur Änderungen protokollieren":"Après la première valeur, journaliser uniquement les changements","Maximales Register":"Registre maximal",
     "Register-Debug-Verzeichnis":"Répertoire de débogage des registres",
@@ -643,7 +644,7 @@ const TEXTS={
     "TLS aktivieren":"Activar TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT destino","Cloud-Weiterleitung":"Reenvío a la nube",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Reenviar mensajes hacia/desde Growatt Cloud","Konfigurationsfilter":"Filtro de configuración",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Bloquear cambios de configuración remotos","Log-Level":"Nivel de registro",
-    "Roh-Nachrichten speichern":"Guardar mensajes sin procesar","Raw MQTT Dump aktivieren":"Activar volcado MQTT","Dump-Verzeichnis":"Directorio de volcado",
+    "Alle Debug-Dateien löschen":"Eliminar todos los archivos de depuración","Roh-Nachrichten speichern":"Guardar mensajes sin procesar","Raw MQTT Dump aktivieren":"Activar volcado MQTT","Dump-Verzeichnis":"Directorio de volcado",
     "Register-Debug":"Depuración de registros","Passiven Register-Debugger aktivieren":"Activar depurador pasivo de registros","Nur Änderungen":"Solo cambios",
     "Nach Erstwert nur Änderungen protokollieren":"Tras el primer valor, registrar solo cambios","Maximales Register":"Registro máximo",
     "Register-Debug-Verzeichnis":"Directorio de depuración de registros","Nicht belegt":"No ocupado",
@@ -666,7 +667,7 @@ const TEXTS={
     "TLS aktivieren":"TLS inschakelen","Home Assistant / Ziel-MQTT":"Home Assistant / doel-MQTT","Cloud-Weiterleitung":"Cloud-doorsturen",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Berichten naar/van Growatt Cloud doorsturen","Konfigurationsfilter":"Configuratiefilter",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Op afstand gestarte configuratieberichten blokkeren","Log-Level":"Logniveau",
-    "Roh-Nachrichten speichern":"Ruwe berichten opslaan","Raw MQTT Dump aktivieren":"Ruwe MQTT-dump inschakelen","Dump-Verzeichnis":"Dumpmap",
+    "Alle Debug-Dateien löschen":"Alle debugbestanden verwijderen","Roh-Nachrichten speichern":"Ruwe berichten opslaan","Raw MQTT Dump aktivieren":"Ruwe MQTT-dump inschakelen","Dump-Verzeichnis":"Dumpmap",
     "Register-Debug":"Registerdebug","Passiven Register-Debugger aktivieren":"Passieve registerdebugger inschakelen","Nur Änderungen":"Alleen wijzigingen",
     "Nach Erstwert nur Änderungen protokollieren":"Na de eerste waarde alleen wijzigingen loggen","Maximales Register":"Maximaal register",
     "Register-Debug-Verzeichnis":"Registerdebugmap","Nicht belegt":"Niet bezet",
@@ -1141,6 +1142,17 @@ async function downloadCloudTraffic(){
     button.disabled=false;
   }
 }
+async function clearDebugFiles(){
+  const button=document.getElementById("debug-clear");
+  if(!window.confirm(l({de:"Alle gespeicherten Debug-Aufzeichnungen unwiderruflich löschen?",en:"Permanently delete all stored diagnostic captures?",fr:"Supprimer définitivement toutes les captures de diagnostic ?",es:"¿Eliminar definitivamente todas las capturas de diagnóstico?",nl:"Alle opgeslagen diagnosebestanden definitief verwijderen?"})))return;
+  button.disabled=true;
+  try{
+    const response=await fetch(apiUrl("api/debug-clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})});
+    const result=await response.json();
+    if(!response.ok)throw new Error(result.error||"Debug cleanup failed");
+    showMessage("cloud-download-message",l({de:"Gelöschte Dateien: ",en:"Deleted files: ",fr:"Fichiers supprimés : ",es:"Archivos eliminados: ",nl:"Verwijderde bestanden: "})+result.deleted,"ok");
+  }finally{button.disabled=false;}
+}
 async function loadLogs(){
   const output=logOutput;
   const r=await fetch(apiUrl("api/logs"),{cache:"no-store"});
@@ -1167,6 +1179,7 @@ document.getElementById("log-download").addEventListener("click",()=>downloadLog
 document.getElementById("raw-dump-download").addEventListener("click",()=>downloadRawDump().catch(showError));
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
 document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
+document.getElementById("debug-clear").addEventListener("click",()=>clearDebugFiles().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error")));
 function showError(error){showMessage("config-message",error.message||String(error),"error");}
 loadConfig().then(loadBatteries).then(loadOverviewLogs).catch(showError);
 setInterval(()=>{
@@ -1526,6 +1539,21 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/")
         payload = self._read_json_body()
         if payload is None:
+            return
+
+        if path.endswith("/api/debug-clear"):
+            if payload.get("confirm") is not True:
+                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
+                return
+            try:
+                from grobro.grobro.diagnostic_io import clear_debug_files
+                options = get_addon_options()["options"]
+                deleted = clear_debug_files(options)
+            except (OSError, SupervisorConfigError, KeyError, TypeError, ValueError):
+                LOG.warning("Could not clear diagnostic files", exc_info=True)
+                self._send_json({"error": "Debug-Dateien konnten nicht vollständig gelöscht werden"}, HTTPStatus.BAD_GATEWAY)
+                return
+            self._send_json({"ok": True, "deleted": deleted})
             return
 
         if path.endswith("/api/config"):
