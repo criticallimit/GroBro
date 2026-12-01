@@ -30,3 +30,11 @@ def snapshot():
         info = transport.broker.device_info()
         result["connected_devices"] = sum(1 for device in info.values() if device.get("connected"))
     return result
+
+
+def local_recovery_preflight(serial):
+    """Run the read-only local check against the actual bound source client."""
+    if _clients is None:
+        raise ValueError("Device broker not initialized")
+    from grobro.cloud_setup.local_recovery import prepare_local_recovery
+    return prepare_local_recovery(_clients[0], serial, confirmed=True)
