@@ -501,7 +501,7 @@ _INDEX_HTML = r"""<!doctype html>
       <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
       <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary">Internen Broker anmelden</button></div>
       <div id="broker-auto-result" class="status" hidden role="status"></div>
-      <div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button><button id="migration-prepare" type="button" class="secondary">Migration vorbereiten</button><button id="migration-verify" type="button" class="secondary">Migration überprüfen</button><button id="migration-activate" type="button" class="secondary">Internen Broker aktivieren</button><button id="migration-rollback" type="button" class="secondary">Zum externen Broker zurück</button></div>
+      <div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button><button id="migration-prepare" type="button" class="secondary">Migration vorbereiten</button><button id="migration-verify" type="button" class="secondary">Migration überprüfen</button><button id="migration-activate" type="button" class="secondary">Internen Broker aktivieren</button><button id="migration-rollback" type="button" class="secondary">Zum externen Broker zurück</button><button id="migration-preview" type="button" class="secondary">Bereinigung prüfen</button></div>
       <div id="migration-status-result" class="status" hidden role="status"></div>
     </div>
     <div class="card">
@@ -1098,6 +1098,13 @@ document.getElementById("migration-status-check").addEventListener("click",async
    if(data.entity_check)message+=l({de:"Nicht verfügbare Entitäten",en:"Unavailable entities",fr:"Entités indisponibles",es:"Entidades no disponibles",nl:"Niet beschikbare entiteiten"})+": "+Number(data.entity_check.unavailable_count||0)+". ";
    if(data.telemetry_check)message+=l({de:"Geräte mit neuen Messwerten",en:"Devices with fresh measurements",fr:"Appareils avec nouvelles mesures",es:"Dispositivos con nuevas mediciones",nl:"Apparaten met nieuwe metingen"})+": "+Number(data.telemetry_check.observed_count)+"/"+Number(data.telemetry_check.expected_count)+". ";
    if(data.readback_check)message+=l({de:"Geräte mit Registerantwort",en:"Devices with register response",fr:"Appareils avec réponse de registre",es:"Dispositivos con respuesta de registro",nl:"Apparaten met registerantwoord"})+": "+Number(data.readback_check.observed_count)+"/"+Number(data.readback_check.expected_count)+". ";
+   if(data.cleanup_preview){
+    const p=data.cleanup_preview;
+    message+=l({de:"Bereinigungskandidaten (nicht freigegeben)",en:"Cleanup candidates (not authorized)",fr:"Candidats au nettoyage (non autorisé)",es:"Candidatos a limpieza (no autorizada)",nl:"Opschoningskandidaten (niet toegestaan)"})+": "+Number(p.candidate_count)+". ";
+    message+=l({de:"Geänderte alte Einträge",en:"Changed old entries",fr:"Anciennes entrées modifiées",es:"Entradas antiguas modificadas",nl:"Gewijzigde oude items"})+": "+Number(p.changed_count)+". ";
+    message+=l({de:"Abweichende oder fehlende neue Einträge",en:"Different or missing new entries",fr:"Nouvelles entrées différentes ou absentes",es:"Entradas nuevas diferentes o ausentes",nl:"Afwijkende of ontbrekende nieuwe items"})+": "+Number(p.new_not_matching_count)+". ";
+   }
+
 
 
    message+=l({de:"Bereinigung gesperrt.",en:"Cleanup blocked.",fr:"Nettoyage bloqué.",es:"Limpieza bloqueada.",nl:"Opschoning geblokkeerd."});
@@ -1107,6 +1114,7 @@ document.getElementById("migration-status-check").addEventListener("click",async
  finally{button.disabled=false;}
 });
 const migrationActionLabels={
+ "migration-preview":{de:"Bereinigung prüfen",en:"Preview cleanup",fr:"Vérifier le nettoyage",es:"Comprobar limpieza",nl:"Opschoning controleren"},
  "migration-activate":{de:"Internen Broker aktivieren",en:"Activate internal broker",fr:"Activer le broker interne",es:"Activar broker interno",nl:"Interne broker activeren"},
  "migration-rollback":{de:"Zum externen Broker zurück",en:"Return to external broker",fr:"Revenir au broker externe",es:"Volver al broker externo",nl:"Terug naar externe broker"},
  "migration-prepare":{de:"Migration vorbereiten",en:"Prepare migration",fr:"Préparer la migration",es:"Preparar migración",nl:"Migratie voorbereiden"},
@@ -1119,8 +1127,8 @@ async function migrationAction(action){
  const prepare=action==="prepare";
  const switching=action==="activate"||action==="rollback";
  const question=switching?(action==="activate"?l({de:"Internen Broker aktivieren und Better GroBro neu starten? Home Assistant muss anschließend separat umgestellt werden. Andere MQTT-Geräte können betroffen sein.",en:"Activate the internal broker and restart Better GroBro? Reconfigure Home Assistant separately afterwards. Other MQTT devices may be affected.",fr:"Activer le broker interne et redémarrer Better GroBro ? Reconfigurer Home Assistant séparément. D’autres appareils MQTT peuvent être affectés.",es:"¿Activar el broker interno y reiniciar Better GroBro? Reconfigurar Home Assistant por separado. Otros dispositivos MQTT pueden verse afectados.",nl:"Interne broker activeren en Better GroBro herstarten? Configureer Home Assistant daarna apart. Andere MQTT-apparaten kunnen worden beïnvloed."}):l({de:"Home Assistant muss bereits den alten Broker erreichen. Better GroBro zurückstellen und neu starten?",en:"Home Assistant must already reach the old broker. Restore Better GroBro and restart?",fr:"Home Assistant doit déjà joindre l’ancien broker. Restaurer Better GroBro et redémarrer ?",es:"Home Assistant debe alcanzar el broker anterior. ¿Restaurar Better GroBro y reiniciar?",nl:"Home Assistant moet de oude broker al bereiken. Better GroBro terugzetten en herstarten?"})):prepare?l({de:"Gespeicherte Broker-Einstellungen verwenden und eigene Discovery-Einträge sichern? Der Broker wird nicht gewechselt.",en:"Use saved broker settings and back up owned discovery entries? The broker will not be switched.",fr:"Utiliser les réglages enregistrés et sauvegarder les entrées propres ? Le broker ne sera pas changé.",es:"¿Usar ajustes guardados y respaldar entradas propias? No se cambiará el broker.",nl:"Opgeslagen instellingen gebruiken en eigen discovery-items opslaan? De broker wordt niet gewijzigd."}):l({de:"Neuen MQTT-Kommunikationsweg und Entitäten prüfen?",en:"Verify the new MQTT route and entities?",fr:"Vérifier la nouvelle connexion MQTT et les entités ?",es:"¿Verificar nueva ruta MQTT y entidades?",nl:"Nieuwe MQTT-route en entiteiten verifiëren?"});
- if(!window.confirm(question))return;
- const buttons=["migration-prepare","migration-verify","migration-status-check","migration-activate","migration-rollback"].map(id=>document.getElementById(id));
+ if(action!=="preview"&&!window.confirm(question))return;
+ const buttons=["migration-prepare","migration-verify","migration-status-check","migration-activate","migration-rollback","migration-preview"].map(id=>document.getElementById(id));
  buttons.forEach(b=>b.disabled=true);
  try{
   const response=await fetch(apiUrl("api/broker-migration/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
@@ -1136,6 +1144,7 @@ document.getElementById("migration-prepare").addEventListener("click",()=>migrat
 document.getElementById("migration-verify").addEventListener("click",()=>migrationAction("verify"));
 document.getElementById("migration-activate").addEventListener("click",()=>migrationAction("activate"));
 document.getElementById("migration-rollback").addEventListener("click",()=>migrationAction("rollback"));
+document.getElementById("migration-preview").addEventListener("click",()=>migrationAction("preview"));
 function updateBrokerFields(){
   const groups=[
     ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
@@ -1829,7 +1838,7 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if payload is None:
             return
 
-        if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify", "/api/broker-migration/activate", "/api/broker-migration/rollback")):
+        if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify", "/api/broker-migration/activate", "/api/broker-migration/rollback", "/api/broker-migration/preview")):
             if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
                 self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
                 return
@@ -1837,11 +1846,13 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
                 return
             try:
-                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_telemetry, change_internal_transition
+                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_telemetry, change_internal_transition, preview_internal_cleanup
                 if path.endswith("/prepare"):
                     result = prepare_internal_transition(confirmed=True)
                 elif path.endswith("/verify"):
                     result = verify_internal_telemetry()
+                elif path.endswith("/preview"):
+                    result = preview_internal_cleanup()
                 else:
                     result = change_internal_transition(target="builtin" if path.endswith("/activate") else "external", confirmed=True)
                 self._send_json(result)
