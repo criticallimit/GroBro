@@ -33,6 +33,7 @@ from grobro.ha.supervisor_config import (
 )
 
 LOG = logging.getLogger(__name__)
+_CLOUD_SETUP_LOCK = threading.Lock()
 INGRESS_PORT = int(os.getenv("INGRESS_PORT", "8099"))
 _ALLOWED_CLIENTS = {"172.30.32.2", "127.0.0.1", "::1"}
 
@@ -542,6 +543,17 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label>Konfigurationsfilter</label><div class="check"><input id="cfg-GROWATT_CLOUD_CONFIG_FILTER" type="checkbox">Ferninitiierte Konfigurationsnachrichten blockieren</div></div>
       </div>
       <div class="actions config-actions"></div>
+    </div>
+    <div class="card">
+      <h2 id="setup-title">Geräte automatisch suchen</h2>
+      <p class="muted" id="setup-help">Nur lesende Suche im eigenen Growatt-Konto. Keine Geräteeinstellungen werden geändert.</p>
+      <div class="grid">
+        <div class="field"><label for="setup-user" id="setup-user-label">Benutzername</label><input id="setup-user" type="text" autocomplete="off" maxlength="256"></div>
+        <div class="field"><label for="setup-pass" id="setup-pass-label">Passwort</label><input id="setup-pass" type="password" autocomplete="off" maxlength="1024"></div>
+      </div>
+      <div class="actions"><button id="setup-discover" type="button">Geräte suchen</button></div>
+      <div id="setup-message" class="status" hidden role="status"></div>
+      <div id="setup-result" class="serials" aria-live="polite"></div>
     </div>
   </section>
 
@@ -1261,6 +1273,42 @@ document.getElementById("raw-dump-download").addEventListener("click",()=>downlo
 document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
 document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
 document.getElementById("debug-clear").addEventListener("click",()=>clearDebugFiles().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error")));
+const setupLabels={
+  "setup-title":{de:"Geräte automatisch suchen",en:"Discover devices",fr:"Rechercher les appareils",es:"Buscar dispositivos",nl:"Apparaten zoeken"},
+  "setup-help":{de:"Nur lesende Suche im eigenen Growatt-Konto. Keine Geräteeinstellungen werden geändert.",en:"Read-only discovery in your own Growatt account. No device settings are changed.",fr:"Recherche en lecture seule dans votre compte Growatt. Aucun réglage modifié.",es:"Búsqueda de solo lectura en su cuenta Growatt. No se modifican ajustes.",nl:"Alleen-lezen zoeken in uw Growatt-account. Geen instellingen worden gewijzigd."},
+  "setup-user-label":{de:"Benutzername",en:"Username",fr:"Identifiant",es:"Usuario",nl:"Gebruikersnaam"},
+  "setup-pass-label":{de:"Passwort",en:"Password",fr:"Mot de passe",es:"Contraseña",nl:"Wachtwoord"},
+  "setup-discover":{de:"Geräte suchen",en:"Discover devices",fr:"Rechercher",es:"Buscar",nl:"Zoeken"}
+};
+function translateSetup(){for(const [id,labels] of Object.entries(setupLabels))document.getElementById(id).textContent=l(labels);}
+document.querySelector('[data-tab="cloud"]')?.addEventListener("click",translateSetup);
+document.getElementById("setup-discover").addEventListener("click",async()=>{
+  const button=document.getElementById("setup-discover"),user=document.getElementById("setup-user"),pass=document.getElementById("setup-pass"),result=document.getElementById("setup-result");
+  if(!user.value||!pass.value)return;
+  button.disabled=true;result.replaceChildren();
+  document.getElementById("setup-message").hidden=true;
+  const body=JSON.stringify({username:user.value,password:pass.value});
+  pass.value="";user.value="";
+  try{
+    const response=await fetch(apiUrl("api/cloud-setup/discover"),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"discover"},body,cache:"no-store"});
+    const data=await response.json();
+    if(!response.ok)throw new Error("discovery_failed");
+    const statuses={
+      already_known:l({de:"Bereits eingerichtet",en:"Already configured",fr:"Déjà configuré",es:"Ya configurado",nl:"Al ingesteld"}),
+      candidate:l({de:"Neu",en:"New",fr:"Nouveau",es:"Nuevo",nl:"Nieuw"}),
+      upstream_only:"Original GroBro",
+      inverter_only:l({de:"Nur Wechselrichter",en:"Inverter only",fr:"Onduleur seul",es:"Solo inversor",nl:"Alleen omvormer"}),
+      unsupported:l({de:"Unbekannt",en:"Unknown",fr:"Inconnu",es:"Desconocido",nl:"Onbekend"})
+    };
+    const endpoint=data.broker||{};
+    const line=document.createElement("p");line.textContent="MQTT: "+(endpoint.ready?endpoint.host+":"+endpoint.port:l({de:"Nicht bestätigt",en:"Not confirmed",fr:"Non confirmé",es:"No confirmado",nl:"Niet bevestigd"}));result.append(line);
+    for(const device of data.devices||[]){
+      const row=document.createElement("p");row.textContent=[device.display_name,device.serial,statuses[device.status]||"–",...(device.inverter_models||[])].join(" · ");result.append(row);
+    }
+    showMessage("setup-message",l({de:"Gefundene Geräte: ",en:"Devices found: ",fr:"Appareils trouvés : ",es:"Dispositivos encontrados: ",nl:"Gevonden apparaten: "})+(data.devices||[]).length);
+  }catch(_error){showMessage("setup-message",l({de:"Growatt-Suche fehlgeschlagen.",en:"Growatt discovery failed.",fr:"Échec de la recherche Growatt.",es:"Error de búsqueda Growatt.",nl:"Growatt-zoekopdracht mislukt."}),"error");}
+  finally{button.disabled=false;}
+});
 function showError(error){showMessage("config-message",error.message||String(error),"error");}
 loadConfig().then(loadBatteries).then(loadOverviewLogs).catch(showError);
 setInterval(()=>{
@@ -1624,6 +1672,29 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/")
         payload = self._read_json_body()
         if payload is None:
+            return
+
+        if path.endswith("/api/cloud-setup/discover"):
+            if self.headers.get("X-GroBro-Setup") != "discover" or self.headers.get_content_type() != "application/json":
+                self._send_json({"error": "Invalid setup request"}, HTTPStatus.BAD_REQUEST)
+                return
+            username, password = payload.get("username"), payload.get("password")
+            if not isinstance(username, str) or not isinstance(password, str) or not 1 <= len(username) <= 256 or not 1 <= len(password) <= 1024:
+                self._send_json({"error": "Invalid credentials"}, HTTPStatus.BAD_REQUEST)
+                return
+            from grobro.cloud_setup.discovery import discover_account
+            from grobro.cloud_setup.endpoint import discover_broker_endpoint
+            from grobro.cloud_setup.portal import PortalError
+            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
+                self._send_json({"error": "Discovery already running"}, HTTPStatus.CONFLICT)
+                return
+            try:
+                devices = discover_account(username, password)
+                self._send_json({"devices": devices, "broker": discover_broker_endpoint()})
+            except (PortalError, OSError, TypeError, ValueError):
+                self._send_json({"error": "Growatt discovery failed"}, HTTPStatus.BAD_GATEWAY)
+            finally:
+                _CLOUD_SETUP_LOCK.release()
             return
 
         if path.endswith("/api/debug-clear"):
