@@ -9,6 +9,7 @@ import http.cookiejar
 import json
 import re
 import ssl
+import time
 import urllib.parse
 import urllib.request
 
@@ -16,6 +17,7 @@ ORIGIN = "https://server.growatt.com"
 MAX_RESPONSE = 2 * 1024 * 1024
 MAX_PAGES = 20
 MAX_PLANTS = 50
+SESSION_TIMEOUT = 60
 SERIAL = re.compile(r"[A-Za-z0-9]{6,40}")
 
 
@@ -38,8 +40,12 @@ class GrowattPortal:
         )
         self._authenticated = False
         self._owned = set()
+        self._deadline = time.monotonic() + SESSION_TIMEOUT
 
     def _request(self, path, fields=None):
+        remaining = self._deadline - time.monotonic()
+        if remaining <= 0:
+            raise PortalError("Growatt discovery time limit exceeded")
         data = None if fields is None else urllib.parse.urlencode(fields).encode("utf-8")
         request = urllib.request.Request(
             ORIGIN + path, data=data,
@@ -48,8 +54,18 @@ class GrowattPortal:
                      "Content-Type": "application/x-www-form-urlencoded"},
         )
         try:
-            with self._opener.open(request, timeout=15) as response:
-                raw = response.read(MAX_RESPONSE + 1)
+            with self._opener.open(request, timeout=min(15, remaining)) as response:
+                chunks = []
+                size = 0
+                while size <= MAX_RESPONSE:
+                    if time.monotonic() >= self._deadline:
+                        raise PortalError("Growatt discovery time limit exceeded")
+                    chunk = response.read1(min(65536, MAX_RESPONSE + 1 - size))
+                    if not chunk:
+                        break
+                    chunks.append(chunk)
+                    size += len(chunk)
+                raw = b"".join(chunks)
             if len(raw) > MAX_RESPONSE:
                 raise PortalError("Growatt response too large")
             return json.loads(raw)
@@ -57,6 +73,7 @@ class GrowattPortal:
             raise PortalError("Growatt portal request failed") from None
 
     def login(self, username, password):
+        self._deadline = time.monotonic() + SESSION_TIMEOUT
         self._cookies.clear()
         self._authenticated = False
         self._owned.clear()
