@@ -210,3 +210,57 @@ def test_portal_timeout_sanitized():
     portal._opener.open.side_effect = TimeoutError("sensitive details")
     with pytest.raises(PortalError, match="^Growatt portal request failed$"):
         portal._request("/login", {})
+
+
+def test_diagnostic_report_excludes_sensitive_fields():
+    import json
+    from grobro.cloud_setup.report import build_report
+
+    device = {
+        "serial": "SECRET_SERIAL", "username": "SECRET_USER", "password": "SECRET_PASS",
+        "cookie": "SECRET_COOKIE", "firmware": "SECRET_FIRMWARE",
+        "display_name": "NOAH", "family": "noah", "status": "candidate",
+        "inverters": [{"serial": "SECRET_CHILD", "logger_serial": "SECRET_SERIAL"}],
+        "inverter_models": ["SPH", "SECRET_MODEL"],
+        "endpoint": {"host": "192.168.123.45", "port": 7006},
+        "migration": {"reason": "live_validation_required", "target": {"host": "10.1.2.3"}},
+    }
+    broker = {"host": "10.1.2.3", "port": 7006, "ready": True,
+              "reason": "confirmation_required", "addresses": ["10.1.2.3"]}
+    report = build_report([device], broker, read_endpoints=True)
+    raw = json.dumps(report)
+    for forbidden in ("SECRET_", "192.168.123.45", "10.1.2.3"):
+        assert forbidden not in raw
+    assert report["devices"][0]["model"] == "NOAH"
+    assert report["devices"][0]["inverter_models"] == ["SPH", "unknown"]
+    assert report["devices"][0]["endpoint_read"]
+    assert report["devices"][0]["port"] == 7006
+    assert not report["writes_performed"]
+
+
+def test_diagnostic_report_rejects_untrusted_enum_values():
+    import json
+    from grobro.cloud_setup.report import build_report
+
+    device = {
+        "display_name": "SECRET", "family": "SECRET", "status": "SECRET",
+        "endpoint": {"host": "SECRET", "port": "SECRET"},
+        "migration": {"reason": "SECRET"},
+    }
+    report = build_report([device], {"reason": "SECRET", "port": True})
+    assert "SECRET" not in json.dumps(report)
+    assert report["devices"][0]["model"] == "unknown"
+    assert report["devices"][0]["port"] is None
+    assert report["broker"]["port"] is None
+
+
+def test_diagnostic_report_preserves_read_failure():
+    from grobro.cloud_setup.report import build_report
+
+    report = build_report([{"endpoint_error": "read_failed", "inverter_lookup_failed": True}],
+                          {"reason": "port_not_published"}, read_endpoints=True)
+    assert report["read_endpoints_requested"]
+    assert report["devices"][0]["endpoint_read_failed"]
+    assert not report["devices"][0]["endpoint_read"]
+    assert report["devices"][0]["inverter_lookup_failed"]
+    assert report["broker"]["reason"] == "port_not_published"
