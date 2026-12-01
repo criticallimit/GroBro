@@ -29,3 +29,49 @@ Keep the original broker installed and its data intact throughout verification. 
 ## Final removal
 
 Only after a successful verification and backup should the separate Mosquitto add-on be stopped. Check all MQTT-dependent services again before uninstalling it. No automatic uninstall or registry migration is performed by Better GroBro.
+
+
+## Requirements for reversible broker selection and scoped cleanup (planned)
+
+AUTO is an onboarding recommendation, not a permanent lock. Both broker choices
+remain individually selectable after installation. Changing a device listener
+does not by itself require changing the HA MQTT broker.
+
+If other integrations still rely on the external broker, keep that broker
+running. HA Core normally uses one MQTT broker connection. Moving HA Core to
+the internal broker requires an explicitly verified migration or a separately
+validated bridge for the other MQTT clients; do not silently switch Core while
+these clients remain dependent on its old connection. No automatic wildcard
+bridge is enabled. If other clients cannot be accounted for, leave the HA target
+unchanged and offer the built-in Growatt listener with the existing HA broker.
+
+Retained-message cleanup is a separate, reversible migration phase:
+
+1. Inventory retained messages on the exact old endpoint with a read-only
+   MQTT client; do not subscribe to or store unrelated payloads unnecessarily.
+   Determine ownership from an exact Better GroBro publish manifest or verified
+   discovery identifiers and origin, not merely a common discovery prefix.
+2. Stage the new endpoint and preserve entity unique IDs. Verify the HA
+   integration is actually using the new endpoint (or the chosen bridge
+   arrangement), and verify telemetry and command acknowledgement. A local
+   broker TCP connection alone is insufficient.
+3. Ensure Better GroBro has stopped publishing to the old endpoint. Present
+   a preview of the exact old retained topics eligible for deletion and a
+   recoverable, access-restricted backup. Never include credentials in a report.
+4. After explicit confirmation, delete only those verified old retained
+   topics using zero-length retained MQTT publications with acknowledged QoS.
+   Never send a wildcard deletion, clear the whole database, or delete Home
+   Assistant registry entries. Do not send discovery tombstones to a broker
+   still consumed by Core or bridged back into Core for those entities.
+5. Verify the eligible topics are absent from the old broker, and unrelated
+   clients and HA entities are still functional. If verification fails, stop
+   and offer rollback; never continue deleting more topics.
+
+The cleanup applies to the actual retired source or target endpoint, not
+necessarily the Mosquitto add-on itself. Source protocol topics need a separate
+ownership check and must not be replayed as control commands. In shared broker
+mode, retained HA discovery and state topics in the active target broker must
+remain untouched even when the Growatt source broker changes.
+
+This section is a design constraint; automatic migration, bridge and deletion
+are not implemented yet.
