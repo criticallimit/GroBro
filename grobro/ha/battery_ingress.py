@@ -497,6 +497,12 @@ _INDEX_HTML = r"""<!doctype html>
 
   <section id="tab-mqtt" class="tab">
     <div class="card">
+      <h2 id="broker-auto-title">Automatische Broker-Auswahl</h2>
+      <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
+      <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button></div>
+      <div id="broker-auto-result" class="status" hidden role="status"></div>
+    </div>
+    <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
       <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
@@ -1029,6 +1035,28 @@ document.getElementById("battery-save").addEventListener("click",async()=>{
   showMessage("battery-message",l({de:"Batterie-Zuordnung gespeichert. Rückkehr zum Add-on…",fr:"Affectation enregistrée. Retour à l'add-on…",es:"Asignación guardada. Volviendo al complemento…",nl:"Batterijtoewijzing opgeslagen. Terug naar de add-on…",en:"Battery assignment saved. Returning to add-on…"}));setTimeout(goBackToAddon, 900);
 });
 
+const autoBrokerLabels={
+ "broker-auto-title":{de:"Automatische Broker-Auswahl",en:"Automatic broker selection",fr:"Sélection automatique du broker",es:"Selección automática del broker",nl:"Automatische brokerkeuze"},
+ "broker-auto-help":{de:"Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.",en:"Check existing MQTT services. No settings are changed automatically.",fr:"Vérifier les services MQTT existants. Aucun réglage modifié automatiquement.",es:"Comprobar servicios MQTT existentes. No se modifican ajustes automáticamente.",nl:"Bestaande MQTT-diensten controleren. Geen automatische wijzigingen."},
+ "broker-auto-check":{de:"Broker prüfen",en:"Check brokers",fr:"Vérifier les brokers",es:"Comprobar brokers",nl:"Brokers controleren"}
+};
+function translateAutoBroker(){for(const [id,labels] of Object.entries(autoBrokerLabels))document.getElementById(id).textContent=l(labels);}
+document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",translateAutoBroker);
+document.getElementById("broker-auto-check").addEventListener("click",async()=>{
+ const button=document.getElementById("broker-auto-check");button.disabled=true;
+ try{
+  const response=await fetch(apiUrl("api/broker-auto"),{cache:"no-store"});
+  if(!response.ok)throw new Error("broker_check_failed");
+  const decision=await response.json();
+  const labels={
+    external:{de:"Externer Broker empfohlen – bestehende Verbindung beibehalten bzw. prüfen.",en:"External broker recommended – keep or verify existing connection.",fr:"Broker externe recommandé – conserver ou vérifier la connexion.",es:"Broker externo recomendado – conservar o verificar conexión.",nl:"Externe broker aanbevolen – bestaande verbinding behouden of controleren."},
+    builtin:{de:"Interner Broker empfohlen – keine bestehende MQTT-Integration erkannt.",en:"Internal broker recommended – no existing MQTT integration detected.",fr:"Broker interne recommandé – aucune intégration MQTT existante détectée.",es:"Broker interno recomendado – no se detectó integración MQTT.",nl:"Interne broker aanbevolen – geen bestaande MQTT-integratie gevonden."},
+    unchanged:{de:"Bestehende Einstellungen beibehalten – automatische Auswahl nicht sicher möglich.",en:"Keep existing settings – automatic selection not safe.",fr:"Conserver les réglages – sélection automatique non sûre.",es:"Conservar ajustes – selección automática no segura.",nl:"Instellingen behouden – automatische keuze niet veilig."}
+  };
+  showMessage("broker-auto-result",l(labels[decision.mode]||labels.unchanged));
+ }catch(_error){showMessage("broker-auto-result",l({de:"Broker-Prüfung fehlgeschlagen.",en:"Broker check failed.",fr:"Échec de la vérification.",es:"Error de comprobación.",nl:"Brokercontrole mislukt."}),"error");}
+ finally{button.disabled=false;}
+});
 function updateBrokerFields(){
   const groups=[
     ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
@@ -1622,6 +1650,10 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/broker-auto"):
+            from grobro.broker.auto import inspect_environment
+            self._send_json(inspect_environment())
+            return
         if path.endswith("/api/broker-status"):
             from grobro.broker.status import snapshot
             self._send_json(snapshot())
