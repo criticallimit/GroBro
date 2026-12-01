@@ -11,6 +11,7 @@ import logging
 import os
 
 from grobro import grobro, ha, model
+from grobro.broker.ha_broker import internal_enabled, internal_credentials, managed_ha_broker
 from grobro.grobro.signals import SignalHandler
 from grobro.ha.battery_ingress import start_battery_ingress_server
 from grobro.ha.supervisor_config import mark_process_log_start
@@ -38,7 +39,11 @@ def load_bridge_mqtt_configs():
         prefix="SOURCE",
         defaults=model.MQTTConfig(host="localhost", port=1883),
     )
-    target = model.MQTTConfig.from_env(prefix="TARGET", defaults=source)
+    if internal_enabled():
+        username, password = internal_credentials()
+        target = model.MQTTConfig(host="127.0.0.1", port=1883, username=username, password=password)
+    else:
+        target = model.MQTTConfig.from_env(prefix="TARGET", defaults=source)
     forward = model.MQTTConfig.from_env(
         prefix="FORWARD",
         defaults=model.MQTTConfig(host="mqtt.growatt.com", port=7006),
@@ -86,16 +91,17 @@ GROBRO_MQTT_CONFIG, HA_MQTT_CONFIG, FORWARD_MQTT_CONFIG = load_bridge_mqtt_confi
 if __name__ == "__main__":
     mark_process_log_start()
 
-    ha_client = ha.Client(HA_MQTT_CONFIG)
-    grobro_client = grobro.Client(GROBRO_MQTT_CONFIG, FORWARD_MQTT_CONFIG)
-    wire_clients(ha_client, grobro_client)
-    grobro_client.set_external_publish(ha_client._client.publish)
+    with managed_ha_broker():
+        ha_client = ha.Client(HA_MQTT_CONFIG)
+        grobro_client = grobro.Client(GROBRO_MQTT_CONFIG, FORWARD_MQTT_CONFIG)
+        wire_clients(ha_client, grobro_client)
+        grobro_client.set_external_publish(ha_client._client.publish)
 
-    ingress_server = start_battery_ingress_server()
-    try:
-        run_clients(ha_client, grobro_client, SignalHandler())
-    finally:
-        ingress_server.shutdown()
-        ingress_server.server_close()
+        ingress_server = start_battery_ingress_server()
+        try:
+            run_clients(ha_client, grobro_client, SignalHandler())
+        finally:
+            ingress_server.shutdown()
+            ingress_server.server_close()
 
-    LOG.info("Stopped both clients. Exiting...")
+        LOG.info("Stopped both clients. Exiting...")
