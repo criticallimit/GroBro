@@ -376,11 +376,15 @@ def get_addon_options() -> dict:
     }
 
 
-def save_addon_options(raw_changes: dict) -> dict:
+def save_addon_options(raw_changes: dict, *, allow_mode_transition: bool = True) -> dict:
     """Validate and save changes through the Supervisor options API."""
     changes = normalize_options(raw_changes)
     with _OPTIONS_LOCK:
         current = _addon_info()["options"]
+        if not allow_mode_transition:
+            for key in ("DEVICE_BROKER", "HA_BROKER"):
+                if key in changes and changes[key] != current.get(key, "external"):
+                    raise SupervisorConfigError("Broker mode changes require the dedicated broker setup or migration controls")
         merged = {
             key: value
             for key, value in current.items()
