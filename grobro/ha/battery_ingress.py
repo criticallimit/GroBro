@@ -499,6 +499,7 @@ _INDEX_HTML = r"""<!doctype html>
       <h2>Growatt / Quell-MQTT</h2>
       <div class="grid">
         <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <p id="device-broker-help" class="field full help" hidden></p>
         <div class="field"><label for="cfg-DEVICE_BROKER_ALLOW">Erlaubte Seriennummern</label><input id="cfg-DEVICE_BROKER_ALLOW" type="text"></div>
         <div class="field"><label for="cfg-DEVICE_BROKER_CERT">TLS-Zertifikat</label><input id="cfg-DEVICE_BROKER_CERT" type="text"></div>
         <div class="field"><label for="cfg-DEVICE_BROKER_KEY">TLS-Schlüssel</label><input id="cfg-DEVICE_BROKER_KEY" type="text"></div>
@@ -513,6 +514,7 @@ _INDEX_HTML = r"""<!doctype html>
       <h2>Home Assistant / Ziel-MQTT</h2>
       <div class="grid">
         <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <p id="ha-broker-help" class="field full help" hidden></p>
         <div class="field"><label for="cfg-HA_BROKER_USER">Interner Benutzername</label><input id="cfg-HA_BROKER_USER" type="text"></div>
         <div class="field"><label for="cfg-HA_BROKER_PASS">Internes Passwort</label><input id="cfg-HA_BROKER_PASS" type="password"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_HOST">Host</label><input id="cfg-TARGET_MQTT_HOST" type="text"></div>
@@ -1007,8 +1009,32 @@ document.getElementById("battery-save").addEventListener("click",async()=>{
   showMessage("battery-message",l({de:"Batterie-Zuordnung gespeichert. Rückkehr zum Add-on…",fr:"Affectation enregistrée. Retour à l'add-on…",es:"Asignación guardada. Volviendo al complemento…",nl:"Batterijtoewijzing opgeslagen. Terug naar de add-on…",en:"Battery assignment saved. Returning to add-on…"}));setTimeout(goBackToAddon, 900);
 });
 
+function updateBrokerFields(){
+  const groups=[
+    ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
+      l({de:"Netzwerk: 7006/tcp freigeben, sofern kein anderer Dienst den Port belegt. Zertifikat und Schlüssel leer lassen für automatische Erstellung.",en:"Network: map 7006/tcp if available. Leave certificate and key empty for automatic generation.",fr:"Réseau : mapper 7006/tcp si disponible. Laisser le certificat et la clé vides pour la génération automatique.",es:"Red: asignar 7006/tcp si está disponible. Dejar certificado y clave vacíos para generarlos automáticamente.",nl:"Netwerk: wijs 7006/tcp toe indien beschikbaar. Laat certificaat en sleutel leeg voor automatische aanmaak."})],
+    ["HA_BROKER",["HA_BROKER_USER","HA_BROKER_PASS"],["TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_USER","TARGET_MQTT_PASS","TARGET_MQTT_TLS"],"ha-broker-help",
+      l({de:"Netzwerk: 1883/tcp freigeben (nur lokales Netz) und die MQTT-Integration von Home Assistant mit diesen Zugangsdaten verbinden. Vorhandene Portbelegung prüfen.",en:"Network: map 1883/tcp (local network only) and configure the Home Assistant MQTT integration with these credentials. Check existing port usage.",fr:"Réseau : mapper 1883/tcp (réseau local uniquement) et configurer MQTT dans Home Assistant avec ces identifiants. Vérifier les ports occupés.",es:"Red: asignar 1883/tcp (solo red local) y configurar MQTT en Home Assistant con estas credenciales. Comprobar los puertos ocupados.",nl:"Netwerk: wijs 1883/tcp toe (alleen lokaal netwerk) en configureer MQTT in Home Assistant met deze gegevens. Controleer poortgebruik."})]
+  ];
+  for(const [mode,internal,external,helpId,help] of groups){
+    const builtin=document.getElementById("cfg-"+mode).value==="builtin";
+    for(const [keys,hide] of [[internal,!builtin],[external,builtin]]){
+      for(const key of keys){
+        const field=document.getElementById("cfg-"+key)?.closest(".field");
+        if(field)field.hidden=hide;
+      }
+    }
+    const note=document.getElementById(helpId);
+    note.hidden=!builtin;note.textContent=help;
+  }
+}
+for(const key of ["DEVICE_BROKER","HA_BROKER"]){
+  document.getElementById("cfg-"+key).addEventListener("change",updateBrokerFields);
+}
+updateBrokerFields();
 function fillConfig(options){
   for(const key of CONFIG_KEYS){const el=document.getElementById("cfg-"+key);if(!el)continue;const value=options[key];if(BOOL_KEYS.has(key))el.checked=Boolean(value);else el.value=value??"";}
+  updateBrokerFields();
 }
 document.getElementById("cfg-MAX_BAT").addEventListener("change",renderBatteries);
 function collectConfig(){
