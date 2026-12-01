@@ -1,5 +1,7 @@
 from unittest.mock import Mock
 import pytest
+from grobro.broker.transport import BuiltinTransport
+from grobro.grobro.builder import build_config_write_packet
 from grobro.cloud_setup import local_recovery as recovery
 
 
@@ -74,20 +76,23 @@ def test_recovery_requires_readback_and_confirmation(monkeypatch, saved_endpoint
     assert not list(directory.glob("*.attempt"))
 
 
-@pytest.mark.parametrize("answer,stage", [((0, 0), "awaiting_original_endpoint"),
-                                          ((4, 0), "dispatch_unconfirmed"),
+@pytest.mark.parametrize("answer,stage", [(True, "awaiting_original_endpoint"),
+                                          (False, "dispatch_unconfirmed"),
                                           (RuntimeError("timeout"), "dispatch_unconfirmed")])
 def test_one_shot_recovery_uses_saved_original_endpoint(monkeypatch, saved_endpoint, answer, stage):
     serial, directory = saved_endpoint
     source = Mock()
-    monkeypatch.setattr(recovery, "verify_local_endpoint", Mock(return_value={"endpoint_matches_target": True}))
-    def dispatch(device, register, value):
+    source._client = object.__new__(BuiltinTransport)
+    source._client.broker = Mock()
+    identity = (123.0, 1)
+    monkeypatch.setattr(recovery, "verify_local_endpoint", Mock(return_value={"endpoint_matches_target": True, "connection_identity": identity}))
+    def dispatch(topic, packet, connection):
         assert (directory / (serial + ".recovery.attempt")).is_file()
-        assert (device, register, value) == (serial, 17, "mqtt.growatt.com")
+        assert (topic, packet, connection) == (f"s/33/{serial}", build_config_write_packet(serial, 17, "mqtt.growatt.com"), identity)
         if isinstance(answer, Exception):
             raise answer
         return answer
-    source.send_config_message.side_effect = dispatch
+    source._client.broker.publish_to_session.side_effect = dispatch
     result = recovery.execute_local_recovery(source, serial, confirmed=True, directory=directory)
     assert result["stage"] == stage
     assert result["write_attempted"] is True
@@ -95,4 +100,5 @@ def test_one_shot_recovery_uses_saved_original_endpoint(monkeypatch, saved_endpo
     assert result["retry_allowed"] is False
     with pytest.raises(FileExistsError):
         recovery.execute_local_recovery(source, serial, confirmed=True, directory=directory)
-    source.send_config_message.assert_called_once()
+    source._client.broker.publish_to_session.assert_called_once()
+    source.send_config_message.assert_not_called()
