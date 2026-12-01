@@ -144,3 +144,25 @@ def verify_migration_route(old_config, new_config, *, directory=None):
                 journal["entity_check"] = compare_entities(before, read_entity_registry(), read_entity_states())
                 _write(root, journal)
         return {**migration_status(directory=root), "reason": result.get("reason")}
+
+
+def validate_prepared_transition(old_config, new_config, *, base_topic, directory=None):
+    """Check the persisted backup and identities before changing target mode."""
+    with _LOCK:
+        root = _root(directory)
+        journal = _read(root / "pending.json", _MAX_JOURNAL)
+        if journal.get("schema") != 1 or journal.get("stage") not in {"prepared", "route_observed"}:
+            raise ValueError("Migration not prepared")
+        if journal["old"] != endpoint_identity(old_config) or journal["new"] != endpoint_identity(new_config):
+            raise ValueError("Migration endpoints changed")
+        if journal.get("base_topic") != base_topic or not journal.get("entities_before"):
+            raise ValueError("Migration discovery identity changed")
+        name = journal["backup"]
+        if not isinstance(name, str) or Path(name).name != name or not name.startswith("retained-") or not name.endswith(".json"):
+            raise ValueError("Invalid backup reference")
+        retained = validate_backup(_read(root / name, _MAX_BACKUP), old_config,
+                                   base_topic=base_topic, known_serials=journal["serials"],
+                                   published_topics=journal["manifest"])
+        if len(retained) != journal["observed_count"]:
+            raise ValueError("Backup count changed")
+        return {"prepared": True, "cleanup_allowed": False}
