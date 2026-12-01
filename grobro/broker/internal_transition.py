@@ -4,17 +4,19 @@ No Core configuration changes, restarts, retained deletions or device writes.
 The separate manual HA integration reconfiguration is still required.
 """
 import os
+import secrets
 from pathlib import Path
 
 from grobro.broker.migration_runtime import prepare_migration, verify_migration_route
 from grobro.broker.status import snapshot
 from grobro.ha.device_inventory import get_device_inventory
-from grobro.ha.supervisor_config import _addon_info
+from grobro.ha.supervisor_config import _addon_info, save_addon_options
 from grobro.model.mqtt_config import MQTTConfig
 
 
-def _configs():
-    options = _addon_info()["options"]
+def _configs(*, options=None):
+    if options is None:
+        options = _addon_info()["options"]
     old = MQTTConfig(host=options.get("TARGET_MQTT_HOST", "homeassistant.local"),
                      port=options.get("TARGET_MQTT_PORT", 1883),
                      use_tls=options.get("TARGET_MQTT_TLS", False),
@@ -34,11 +36,21 @@ def _configs():
 def prepare_internal_transition(*, confirmed=False, directory=None):
     if confirmed is not True:
         raise ValueError("Confirmation required")
-    options, old, new = _configs()
+    options = _addon_info()["options"]
     status = snapshot()
     if options.get("HA_BROKER", "external") != "external" or status["target_mode"] != "external" or not status["target_connected"]:
         raise ValueError("Active external HA broker required")
+    # Generate only missing internal credentials; leave the active target unchanged.
+    patch = {}
+    if not options.get("HA_BROKER_USER"):
+        patch["HA_BROKER_USER"] = "better-grobro"
+    if not options.get("HA_BROKER_PASS"):
+        patch["HA_BROKER_PASS"] = secrets.token_urlsafe(32)
+    candidate = {**options, **patch}
+    _, old, new = _configs(options=candidate)
     live = MQTTConfig.from_env("TARGET", MQTTConfig(host="homeassistant.local", port=1883))
+    # Supervisor represents anonymous credentials as empty strings.
+    live = live.model_copy(update={"username": live.username or None, "password": live.password or None})
     if live != old:
         raise ValueError("Saved external options differ from live connection")
     base_topic = options.get("HA_BASE_TOPIC", "homeassistant")
@@ -48,6 +60,10 @@ def prepare_internal_transition(*, confirmed=False, directory=None):
     serials.update(path.name[7:-5] for path in Path.cwd().glob("config_*.json"))
     if not serials or any(not isinstance(s, str) or not s.isascii() or not s.isalnum() for s in serials):
         raise ValueError("Verified device inventory required")
+    if _addon_info()["options"] != options:
+        raise ValueError("Broker configuration changed during preparation")
+    if patch:
+        save_addon_options(patch)
     return prepare_migration(old, new, base_topic=base_topic, known_serials=serials,
                              confirmed=True, directory=directory)
 
