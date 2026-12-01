@@ -139,7 +139,8 @@ def test_ingress_config_api_reads_and_saves_supervisor_options(tmp_path, monkeyp
         },
     )
 
-    def fake_save(options):
+    def fake_save(options, *, allow_mode_transition=True):
+        assert allow_mode_transition is False
         saved.update(options)
         return options
 
