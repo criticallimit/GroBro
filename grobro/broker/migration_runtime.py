@@ -242,12 +242,17 @@ def preview_migration_cleanup(old_config, new_config, *, base_topic, directory=N
         matching = {topic for topic, value in retained.items() if old_values.get(topic) == value}
         changed = {topic for topic, value in retained.items() if topic in old_values and old_values[topic] != value}
         missing_new = {topic for topic in matching if new_values.get(topic) != retained[topic]}
-        preview = {"matching_count": len(matching), "changed_count": len(changed),
+        # A matching payload on the old broker alone is not a candidate.
+        candidates = matching - missing_new
+        preview = {"candidate_count": len(candidates),
+                   "matching_count": len(matching), "changed_count": len(changed),
                    "not_observed_count": len(set(retained) - set(old_values)),
                    "new_not_matching_count": len(missing_new),
                    "entity_unavailable_count": entities["unavailable_count"],
                    "cleanup_allowed": False,
                    "reason": "bridge_isolation_and_quiescence_unverified",
+                   "bridge_isolation_verified": False,
+                   "quiescence_verified": False,
                    "checked_at": int(time.time())}
         journal["cleanup_preview"] = preview
         _write(root, journal)
