@@ -551,6 +551,7 @@ _INDEX_HTML = r"""<!doctype html>
         <div class="field"><label for="setup-user" id="setup-user-label">Benutzername</label><input id="setup-user" type="text" autocomplete="off" maxlength="256"></div>
         <div class="field"><label for="setup-pass" id="setup-pass-label">Passwort</label><input id="setup-pass" type="password" autocomplete="off" maxlength="1024"></div>
       </div>
+      <div class="field"><label class="check"><input id="setup-read-endpoints" type="checkbox"><span id="setup-read-label">MQTT-Einstellungen prüfen (kann länger dauern)</span></label></div>
       <div class="actions"><button id="setup-discover" type="button">Geräte suchen</button></div>
       <div id="setup-message" class="status" hidden role="status"></div>
       <div id="setup-result" class="serials" aria-live="polite"></div>
@@ -1278,6 +1279,7 @@ const setupLabels={
   "setup-help":{de:"Nur lesende Suche im eigenen Growatt-Konto. Keine Geräteeinstellungen werden geändert.",en:"Read-only discovery in your own Growatt account. No device settings are changed.",fr:"Recherche en lecture seule dans votre compte Growatt. Aucun réglage modifié.",es:"Búsqueda de solo lectura en su cuenta Growatt. No se modifican ajustes.",nl:"Alleen-lezen zoeken in uw Growatt-account. Geen instellingen worden gewijzigd."},
   "setup-user-label":{de:"Benutzername",en:"Username",fr:"Identifiant",es:"Usuario",nl:"Gebruikersnaam"},
   "setup-pass-label":{de:"Passwort",en:"Password",fr:"Mot de passe",es:"Contraseña",nl:"Wachtwoord"},
+  "setup-read-label":{de:"MQTT-Einstellungen prüfen (kann länger dauern)",en:"Check MQTT settings (may take longer)",fr:"Vérifier les paramètres MQTT (peut prendre plus de temps)",es:"Comprobar ajustes MQTT (puede tardar más)",nl:"MQTT-instellingen controleren (kan langer duren)"},
   "setup-discover":{de:"Geräte suchen",en:"Discover devices",fr:"Rechercher",es:"Buscar",nl:"Zoeken"}
 };
 function translateSetup(){for(const [id,labels] of Object.entries(setupLabels))document.getElementById(id).textContent=l(labels);}
@@ -1287,7 +1289,7 @@ document.getElementById("setup-discover").addEventListener("click",async()=>{
   if(!user.value||!pass.value)return;
   button.disabled=true;result.replaceChildren();
   document.getElementById("setup-message").hidden=true;
-  const body=JSON.stringify({username:user.value,password:pass.value});
+  const body=JSON.stringify({username:user.value,password:pass.value,read_endpoints:document.getElementById("setup-read-endpoints").checked});
   pass.value="";user.value="";
   try{
     const response=await fetch(apiUrl("api/cloud-setup/discover"),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"discover"},body,cache:"no-store"});
@@ -1302,8 +1304,30 @@ document.getElementById("setup-discover").addEventListener("click",async()=>{
     };
     const endpoint=data.broker||{};
     const line=document.createElement("p");line.textContent="MQTT: "+(endpoint.ready?endpoint.host+":"+endpoint.port:l({de:"Nicht bestätigt",en:"Not confirmed",fr:"Non confirmé",es:"No confirmado",nl:"Niet bevestigd"}));result.append(line);
+    const reasons={
+      not_new_supported_device:{de:"Kein neues unterstütztes Gerät",en:"Not a new supported device",fr:"Appareil non nouveau ou non pris en charge",es:"Dispositivo no nuevo o no compatible",nl:"Geen nieuw ondersteund apparaat"},
+      logger_identity_requires_validation:{de:"Datenlogger-Zuordnung prüfen",en:"Logger identity requires validation",fr:"Identité du datalogger à vérifier",es:"Verificar identidad del registrador",nl:"Dataloggeridentiteit controleren"},
+      unverified_model:{de:"Modell nicht verifiziert",en:"Model not verified",fr:"Modèle non vérifié",es:"Modelo no verificado",nl:"Model niet geverifieerd"},
+      incomplete_inventory:{de:"Unvollständige Geräteliste",en:"Incomplete inventory",fr:"Inventaire incomplet",es:"Inventario incompleto",nl:"Onvolledige inventaris"},
+      broker_not_ready:{de:"Broker nicht bereit",en:"Broker not ready",fr:"Broker non prêt",es:"Broker no preparado",nl:"Broker niet gereed"},
+      invalid_destination:{de:"Ungültiges Ziel",en:"Invalid destination",fr:"Destination invalide",es:"Destino no válido",nl:"Ongeldige bestemming"},
+      readback_required:{de:"MQTT-Konfiguration nicht bestätigt",en:"MQTT settings not confirmed",fr:"Paramètres MQTT non confirmés",es:"Ajustes MQTT no confirmados",nl:"MQTT-instellingen niet bevestigd"},
+      already_target:{de:"Bereits richtige Adresse",en:"Already at target",fr:"Destination déjà correcte",es:"Destino ya correcto",nl:"Bestemming al correct"},
+      existing_nonstandard_destination:{de:"Abweichende bisherige Serveradresse",en:"Nonstandard current server",fr:"Serveur actuel non standard",es:"Servidor actual no estándar",nl:"Afwijkende huidige server"},
+      non_atomic_port_change:{de:"Portwechsel nicht sicher möglich",en:"Port change not safe",fr:"Changement de port non sûr",es:"Cambio de puerto no seguro",nl:"Poortwijziging niet veilig"},
+      live_validation_required:{de:"Praxistest erforderlich – keine Änderung",en:"Live validation required – no change",fr:"Validation réelle nécessaire – aucun changement",es:"Validación real necesaria – sin cambios",nl:"Praktijktest vereist – geen wijziging"}
+    };
     for(const device of data.devices||[]){
       const row=document.createElement("p");row.textContent=[device.display_name,device.serial,statuses[device.status]||"–",...(device.inverter_models||[])].join(" · ");result.append(row);
+      if(device.endpoint){
+        const detail=document.createElement("p");detail.className="muted";detail.textContent="MQTT: "+device.endpoint.host+":"+device.endpoint.port;result.append(detail);
+      }
+      if(device.migration){
+        const detail=document.createElement("p");detail.className="muted";
+        const plan=device.migration;
+        detail.textContent=(reasons[plan.reason]?l(reasons[plan.reason]):"–")+(plan.target?" · "+plan.target.host+":"+plan.target.port:"");
+        result.append(detail);
+      }
     }
     showMessage("setup-message",l({de:"Gefundene Geräte: ",en:"Devices found: ",fr:"Appareils trouvés : ",es:"Dispositivos encontrados: ",nl:"Gevonden apparaten: "})+(data.devices||[]).length);
   }catch(_error){showMessage("setup-message",l({de:"Growatt-Suche fehlgeschlagen.",en:"Growatt discovery failed.",fr:"Échec de la recherche Growatt.",es:"Error de búsqueda Growatt.",nl:"Growatt-zoekopdracht mislukt."}),"error");}
@@ -1689,8 +1713,14 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Discovery already running"}, HTTPStatus.CONFLICT)
                 return
             try:
-                devices = discover_account(username, password)
-                self._send_json({"devices": devices, "broker": discover_broker_endpoint()})
+                read_endpoints = payload.get("read_endpoints") is True
+                broker = discover_broker_endpoint()
+                devices = discover_account(username, password, read_endpoints=read_endpoints)
+                if read_endpoints:
+                    from grobro.cloud_setup.migration import plan_migration
+                    for device in devices:
+                        device["migration"] = plan_migration(device, device.get("endpoint"), broker)
+                self._send_json({"devices": devices, "broker": broker})
             except (PortalError, OSError, TypeError, ValueError):
                 self._send_json({"error": "Growatt discovery failed"}, HTTPStatus.BAD_GATEWAY)
             finally:
