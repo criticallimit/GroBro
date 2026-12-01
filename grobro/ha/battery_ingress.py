@@ -567,6 +567,7 @@ _INDEX_HTML = r"""<!doctype html>
       <div id="setup-result" class="serials" aria-live="polite"></div>
       <div class="field"><label id="setup-serial-label" for="setup-serial">Seriennummer für Endpunktdiagnose</label><input id="setup-serial" type="text" maxlength="40" autocomplete="off"></div>
       <div class="actions"><button id="setup-save-endpoint" type="button" class="secondary">Ursprünglichen Endpunkt sichern</button><button id="setup-local-check" type="button" class="secondary">Lokalen Endpunkt prüfen</button></div>
+      <div class="actions"><button id="setup-migrate" type="button" class="secondary">Gerät umstellen (experimentell)</button><button id="setup-recover" type="button" class="secondary">Originaladresse wiederherstellen (experimentell)</button></div>
       <div id="setup-endpoint-message" class="status" hidden role="status"></div>
     </div>
   </section>
@@ -1420,6 +1421,8 @@ document.getElementById("raw-dump-archive-download").addEventListener("click",()
 document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
 document.getElementById("debug-clear").addEventListener("click",()=>clearDebugFiles().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error")));
 const setupLabels={
+  "setup-migrate":{de:"Gerät umstellen (experimentell)",en:"Migrate device (experimental)",fr:"Migrer l’appareil (expérimental)",es:"Migrar dispositivo (experimental)",nl:"Apparaat migreren (experimenteel)"},
+  "setup-recover":{de:"Originaladresse wiederherstellen (experimentell)",en:"Restore original address (experimental)",fr:"Restaurer l’adresse initiale (expérimental)",es:"Restaurar dirección original (experimental)",nl:"Oorspronkelijk adres herstellen (experimenteel)"},
   "setup-serial-label":{de:"Seriennummer für Endpunktdiagnose",en:"Serial number for endpoint diagnostics",fr:"Numéro de série pour le diagnostic",es:"Número de serie para diagnóstico",nl:"Serienummer voor diagnose"},
   "setup-save-endpoint":{de:"Ursprünglichen Endpunkt sichern",en:"Save original endpoint",fr:"Sauvegarder le point de connexion initial",es:"Guardar conexión original",nl:"Oorspronkelijk endpoint opslaan"},
   "setup-local-check":{de:"Lokalen Endpunkt prüfen",en:"Check local endpoint",fr:"Vérifier la connexion locale",es:"Comprobar conexión local",nl:"Lokaal endpoint controleren"},
@@ -1433,27 +1436,35 @@ const setupLabels={
 };
 let setupReport=null;
 async function endpointDiagnostic(action){
- const save=action==="prepare";
+ const save=action==="prepare",write=action==="migrate"||action==="recover",cloud=save||action==="migrate";
  const serial=document.getElementById("setup-serial").value.trim();
  const user=document.getElementById("setup-user"),pass=document.getElementById("setup-pass");
- if(!/^[A-Za-z0-9]{6,40}$/.test(serial)||(save&&(!user.value||!pass.value))){
+ if(!/^[A-Za-z0-9]{6,40}$/.test(serial)||(cloud&&(!user.value||!pass.value))){
   showMessage("setup-endpoint-message",l({de:"Seriennummer und für die Sicherung Growatt-Zugangsdaten eingeben.",en:"Enter serial and, for backup, Growatt credentials.",fr:"Saisir le numéro de série et les identifiants Growatt pour la sauvegarde.",es:"Introduzca el número de serie y las credenciales Growatt para guardar.",nl:"Voer serienummer en voor de back-up Growatt-inloggegevens in."}),"error");return;
  }
- if(!window.confirm(l({de:"Endpunkt ausschließlich lesend prüfen? Es werden keine Geräteparameter geändert.",en:"Run read-only endpoint diagnostics? No device settings are changed.",fr:"Lancer le diagnostic en lecture seule ? Aucun réglage modifié.",es:"¿Ejecutar diagnóstico de solo lectura? No se cambian ajustes.",nl:"Alleen-lezen diagnose uitvoeren? Geen instellingen gewijzigd."})))return;
- const buttons=["setup-save-endpoint","setup-local-check","setup-discover"].map(id=>document.getElementById(id));
+ if(write){
+  if(!window.confirm(serial+" — "+l({de:"Experimenteller Schreibzugriff auf Register 17. Das Gerät kann seine Verbindung verlieren. Nur fortfahren, wenn du die Adresse nötigenfalls manuell wiederherstellen kannst. Kein automatischer Wiederholungsversuch.",en:"Experimental register 17 write. The device may lose connectivity. Continue only if you can restore its address manually. No automatic retry.",fr:"Écriture expérimentale du registre 17. Risque de perte de connexion. Continuer uniquement si vous pouvez restaurer l’adresse manuellement. Aucun nouvel essai automatique.",es:"Escritura experimental del registro 17. El dispositivo puede perder la conexión. Continúe solo si puede restaurar la dirección manualmente. Sin reintentos automáticos.",nl:"Experimentele schrijfactie naar register 17. Het apparaat kan de verbinding verliezen. Ga alleen door als je het adres handmatig kunt herstellen. Geen automatische herhaling."})))return;
+ }else if(!window.confirm(l({de:"Endpunkt ausschließlich lesend prüfen? Es werden keine Geräteparameter geändert.",en:"Run read-only endpoint diagnostics? No device settings are changed.",fr:"Lancer le diagnostic en lecture seule ? Aucun réglage modifié.",es:"¿Ejecutar diagnóstico de solo lectura? No se cambian ajustes.",nl:"Alleen-lezen diagnose uitvoeren? Geen instellingen gewijzigd."})))return;
+ const buttons=["setup-save-endpoint","setup-local-check","setup-migrate","setup-recover","setup-discover"].map(id=>document.getElementById(id));
  buttons.forEach(b=>b.disabled=true);
- const payload={serial,confirm:true};
- if(save){payload.username=user.value;payload.password=pass.value;user.value="";pass.value="";}
+ const payload={serial,confirm:true,experimental:write};
+ if(cloud){payload.username=user.value;payload.password=pass.value;user.value="";pass.value="";}
  try{
   const response=await fetch(apiUrl("api/cloud-setup/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"endpoint"},body:JSON.stringify(payload),cache:"no-store"});
   const result=await response.json();
+  if(write){
+   if(!response.ok||result.write_attempted!==true)throw new Error("not_confirmed");
+   showMessage("setup-endpoint-message",l({de:"Schreibversuch abgeschlossen, Erfolg nicht bestätigt. Verbindung und Register prüfen. Nicht wiederholen.",en:"Write attempt completed, success unverified. Check connection and registers. Do not retry.",fr:"Tentative terminée, succès non confirmé. Vérifier la connexion et les registres. Ne pas répéter.",es:"Intento terminado, éxito no confirmado. Compruebe conexión y registros. No repita.",nl:"Schrijfpoging afgerond, succes niet bevestigd. Controleer verbinding en registers. Niet herhalen."}));return;
+  }
   if(!response.ok||result.prepared!==true)throw new Error("not_confirmed");
   showMessage("setup-endpoint-message",save?l({de:"Ursprünglicher Endpunkt gesichert. Keine Schreibzugriffe.",en:"Original endpoint saved. No writes.",fr:"Connexion initiale sauvegardée. Aucune écriture.",es:"Conexión original guardada. Sin escrituras.",nl:"Oorspronkelijk endpoint opgeslagen. Geen schrijfacties."}):l({de:"Lokaler Endpunkt stimmt mit Sicherung überein. Wiederherstellung noch nicht freigegeben.",en:"Local endpoint matches backup. Recovery not authorized.",fr:"Connexion locale conforme. Récupération non autorisée.",es:"Conexión local coincide. Recuperación no autorizada.",nl:"Lokaal endpoint komt overeen. Herstel niet toegestaan."}));
- }catch(_error){showMessage("setup-endpoint-message",l({de:"Endpunktdiagnose nicht bestätigt. Keine Änderungen am Gerät.",en:"Endpoint diagnostic not confirmed. No device changes.",fr:"Diagnostic non confirmé. Aucune modification.",es:"Diagnóstico no confirmado. Sin cambios.",nl:"Diagnose niet bevestigd. Geen apparaatwijzigingen."}),"error");}
+ }catch(_error){if(write){showMessage("setup-endpoint-message",l({de:"Schreibstatus unklar oder Vorgang blockiert. Gerät prüfen. Nicht wiederholen.",en:"Write status unclear or operation blocked. Check the device. Do not retry.",fr:"État d’écriture incertain ou opération bloquée. Vérifier l’appareil. Ne pas répéter.",es:"Estado incierto u operación bloqueada. Compruebe el dispositivo. No repita.",nl:"Schrijfstatus onzeker of geblokkeerd. Controleer het apparaat. Niet herhalen."}),"error");}else showMessage("setup-endpoint-message",l({de:"Endpunktdiagnose nicht bestätigt. Keine Änderungen am Gerät.",en:"Endpoint diagnostic not confirmed. No device changes.",fr:"Diagnostic non confirmé. Aucune modification.",es:"Diagnóstico no confirmado. Sin cambios.",nl:"Diagnose niet bevestigd. Geen apparaatwijzigingen."}),"error");}
  finally{buttons.forEach(b=>b.disabled=false);}
 }
 document.getElementById("setup-save-endpoint").addEventListener("click",()=>endpointDiagnostic("prepare"));
 document.getElementById("setup-local-check").addEventListener("click",()=>endpointDiagnostic("local-check"));
+document.getElementById("setup-migrate").addEventListener("click",()=>endpointDiagnostic("migrate"));
+document.getElementById("setup-recover").addEventListener("click",()=>endpointDiagnostic("recover"));
 
 document.getElementById("setup-report").addEventListener("click",()=>{
   if(!setupReport)return;
@@ -1965,9 +1976,13 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 _CLOUD_SETUP_LOCK.release()
             return
 
-        if path.endswith(("/api/cloud-setup/prepare", "/api/cloud-setup/local-check")):
+        if path.endswith(("/api/cloud-setup/prepare", "/api/cloud-setup/local-check", "/api/cloud-setup/migrate", "/api/cloud-setup/recover")):
             if self.headers.get("X-GroBro-Setup") != "endpoint" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
                 self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
+                return
+            writing = path.endswith(("/migrate", "/recover"))
+            if writing and payload.get("experimental") is not True:
+                self._send_json({"error": "Experimental write confirmation required"}, HTTPStatus.BAD_REQUEST)
                 return
             serial = payload.get("serial")
             from grobro.cloud_setup.portal import SERIAL
@@ -1978,18 +1993,22 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
                 return
             try:
-                if path.endswith("/prepare"):
-                    from grobro.cloud_setup.endpoint_journal import prepare_cloud_endpoint
+                if path.endswith(("/prepare", "/migrate")):
+                    from grobro.cloud_setup.endpoint_journal import prepare_cloud_endpoint, execute_cloud_endpoint
                     username, password = payload.get("username"), payload.get("password")
                     if not isinstance(username, str) or not isinstance(password, str) or not 1 <= len(username) <= 256 or not 1 <= len(password) <= 1024:
                         raise ValueError("Invalid credentials")
-                    result = prepare_cloud_endpoint(username, password, serial, confirmed=True)
+                    action = execute_cloud_endpoint if writing else prepare_cloud_endpoint
+                    result = action(username, password, serial, confirmed=True)
+                elif writing:
+                    from grobro.broker.status import local_recovery_execute
+                    result = local_recovery_execute(serial)
                 else:
                     from grobro.broker.status import local_recovery_preflight
                     result = local_recovery_preflight(serial)
                 self._send_json(result)
             except (RuntimeError, ValueError, OSError, TypeError, KeyError):
-                self._send_json({"error": "Endpoint diagnostic not confirmed", "writes_performed": False}, HTTPStatus.CONFLICT)
+                self._send_json({"error": "Endpoint operation not confirmed", "write_status_unknown": writing}, HTTPStatus.CONFLICT)
             finally:
                 _CLOUD_SETUP_LOCK.release()
             return
