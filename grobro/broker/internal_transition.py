@@ -1,0 +1,62 @@
+"""Prepare and verify a local HA broker transition using server-owned options.
+
+No Core configuration changes, restarts, retained deletions or device writes.
+The separate manual HA integration reconfiguration is still required.
+"""
+import os
+from pathlib import Path
+
+from grobro.broker.migration_runtime import prepare_migration, verify_migration_route
+from grobro.broker.status import snapshot
+from grobro.ha.device_inventory import get_device_inventory
+from grobro.ha.supervisor_config import _addon_info
+from grobro.model.mqtt_config import MQTTConfig
+
+
+def _configs():
+    options = _addon_info()["options"]
+    old = MQTTConfig(host=options.get("TARGET_MQTT_HOST", "homeassistant.local"),
+                     port=options.get("TARGET_MQTT_PORT", 1883),
+                     use_tls=options.get("TARGET_MQTT_TLS", False),
+                     tls_verify=options.get("TARGET_MQTT_TLS_VERIFY", False),
+                     tls_ca_file=options.get("TARGET_MQTT_CA_FILE") or None,
+                     username=options.get("TARGET_MQTT_USER") or None,
+                     password=options.get("TARGET_MQTT_PASS") or None)
+    if not old.host.strip() or not 1 <= old.port <= 65535:
+        raise ValueError("Invalid old broker configuration")
+    user, password = options.get("HA_BROKER_USER"), options.get("HA_BROKER_PASS")
+    if not isinstance(user, str) or not isinstance(password, str) or not user or not password or ":" in user or any(c in user + password for c in "\r\n\x00"):
+        raise ValueError("Configure internal broker credentials first")
+    new = MQTTConfig(host="127.0.0.1", port=1883, username=user, password=password)
+    return options, old, new
+
+
+def prepare_internal_transition(*, confirmed=False, directory=None):
+    if confirmed is not True:
+        raise ValueError("Confirmation required")
+    options, old, new = _configs()
+    status = snapshot()
+    if options.get("HA_BROKER", "external") != "external" or status["target_mode"] != "external" or not status["target_connected"]:
+        raise ValueError("Active external HA broker required")
+    live = MQTTConfig.from_env("TARGET", MQTTConfig(host="homeassistant.local", port=1883))
+    if live != old:
+        raise ValueError("Saved external options differ from live connection")
+    base_topic = options.get("HA_BASE_TOPIC", "homeassistant")
+    if base_topic != os.getenv("HA_BASE_TOPIC", "homeassistant"):
+        raise ValueError("Discovery prefix changed; restart before preparation")
+    serials = {row["device_id"] for row in get_device_inventory()}
+    serials.update(path.name[7:-5] for path in Path.cwd().glob("config_*.json"))
+    if not serials or any(not isinstance(s, str) or not s.isascii() or not s.isalnum() for s in serials):
+        raise ValueError("Verified device inventory required")
+    return prepare_migration(old, new, base_topic=base_topic, known_serials=serials,
+                             confirmed=True, directory=directory)
+
+
+def verify_internal_transition(*, directory=None):
+    options, old, new = _configs()
+    status = snapshot()
+    if options.get("HA_BROKER") != "builtin" or status["target_mode"] != "builtin" or not status["target_connected"]:
+        raise ValueError("Active internal HA broker required")
+    if (new.username, new.password) != (os.getenv("HA_BROKER_USER"), os.getenv("HA_BROKER_PASS")):
+        raise ValueError("Saved internal credentials differ from live connection")
+    return verify_migration_route(old, new, directory=directory)
