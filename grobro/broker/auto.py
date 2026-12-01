@@ -134,3 +134,24 @@ def apply_new_install_recommendation(*, confirmed=False):
         raise ValueError("Broker configuration changed during setup")
     save_addon_options(changes)
     return {"mode": decision["mode"], "restart_required": True, "ha_integration_configured": False}
+
+
+def onboarding_status():
+    """Report a working existing target before asking Supervisor to discover one.
+
+    Existing settings are never overwritten merely to adopt a recommendation.
+    No credentials or raw Supervisor responses are returned to the browser.
+    """
+    from grobro.broker.status import snapshot
+    from grobro.ha.device_inventory import get_device_inventory
+
+    live = snapshot()
+    if live.get("target_connected") is True:
+        mode = live.get("target_mode")
+        if mode in {"external", "builtin"}:
+            return {"mode": mode, "reason": "existing_connection_active",
+                    "can_apply": False, "can_register": mode == "builtin"}
+    decision = inspect_environment()
+    existing = bool(get_device_inventory()) or any(Path.cwd().glob("config_*.json"))
+    return {**decision, "can_apply": not existing and decision["reason"] in
+            {"no_existing_mqtt", "registered_service"}, "can_register": False}
