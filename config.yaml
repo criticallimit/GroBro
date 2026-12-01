@@ -1,111 +1,18 @@
-name: "Better GroBro"
-description: "GroBro optimized for Home Assistant with improved NOAH/NEXA support, stable battery mapping and built-in configuration"
-version: "3.3.70"
-slug: "grobro_register_debug"
+name: "Better GroBro – Diagnose"
+description: "Isolierte, nur lesende Growatt-Cloud-Diagnose"
+version: "3.4.0-diagnostics.1"
+slug: "grobro_broker_diagnostics"
 init: false
-url: https://github.com/criticallimit/GroBro
+url: https://github.com/criticallimit/GroBro/tree/validation/broker-diagnostics
 ingress: true
-hassio_api: true
-homeassistant_api: true
-services:
-  - mqtt:provide
-discovery:
-  - mqtt
 ingress_port: 8099
-panel_icon: mdi:battery-sync-outline
-panel_title: Better GroBro
+panel_icon: mdi:clipboard-pulse-outline
+panel_title: Better GroBro Diagnose
 panel_admin: true
+startup: application
+boot: manual
 arch:
   - aarch64
   - amd64
-
-build_from:
-  amd64: "ghcr.io/home-assistant/amd64-python"
-  aarch64: "ghcr.io/home-assistant/aarch64-python"
-map:
-  - share:rw
-ports:
-  7006/tcp: null
-  1883/tcp: null
-ports_description:
-  7006/tcp: Built-in Growatt TLS device broker
-  1883/tcp: Built-in Home Assistant MQTT broker (local network only)
-options:
-  DEVICE_BROKER: external
-  DEVICE_BROKER_ALLOW: ""
-  DEVICE_BROKER_CERT: ""
-  DEVICE_BROKER_KEY: ""
-  HA_BROKER: external
-  HA_BROKER_USER: ""
-  HA_BROKER_PASS: ""
-  SOURCE_MQTT_HOST: homeassistant.local
-  SOURCE_MQTT_PORT: 7006
-  SOURCE_MQTT_TLS: true
-  SOURCE_MQTT_TLS_VERIFY: false
-  SOURCE_MQTT_CA_FILE: ""
-  SOURCE_MQTT_USER: ""
-  SOURCE_MQTT_PASS: ""
-  TARGET_MQTT_HOST: homeassistant.local
-  TARGET_MQTT_PORT: 1883
-  TARGET_MQTT_TLS: false
-  TARGET_MQTT_TLS_VERIFY: false
-  TARGET_MQTT_CA_FILE: ""
-  TARGET_MQTT_USER: ""
-  TARGET_MQTT_PASS: ""
-  MQTT_CLIENT_SUFFIX: ""
-  HA_BASE_TOPIC: "homeassistant"
-  GROWATT_CLOUD: false
-  GROWATT_CLOUD_CONFIG_FILTER: false
-  LOG_LEVEL: ERROR
-  DUMP_MESSAGES: false
-  DUMP_DIR: "/share/GroBro/dump"
-  REGISTER_DEBUG: false
-  REGISTER_DEBUG_DIR: "/share/GroBro/register_debug"
-  REGISTER_DEBUG_MAX_REGISTER: 65535
-  REGISTER_DEBUG_CHANGES_ONLY: true
-  DEVICE_TIMEOUT: 120
-  MAX_SLOTS: 1
-  MAX_BAT: "auto"
-  AVAILABILITY_SENSOR: false
-  TZ: ""
-  KEEP_BATTERY_POSITION: false
-
-schema:
-  DEVICE_BROKER: list(external|builtin)?
-  DEVICE_BROKER_ALLOW: str?
-  DEVICE_BROKER_CERT: str?
-  DEVICE_BROKER_KEY: str?
-  HA_BROKER: list(external|builtin)?
-  HA_BROKER_USER: str?
-  HA_BROKER_PASS: password?
-  SOURCE_MQTT_HOST: str
-  SOURCE_MQTT_PORT: int
-  SOURCE_MQTT_TLS: bool
-  SOURCE_MQTT_TLS_VERIFY: bool?
-  SOURCE_MQTT_CA_FILE: str?
-  SOURCE_MQTT_USER: str?
-  SOURCE_MQTT_PASS: password?
-  TARGET_MQTT_HOST: str
-  TARGET_MQTT_PORT: int
-  TARGET_MQTT_TLS: bool
-  TARGET_MQTT_TLS_VERIFY: bool?
-  TARGET_MQTT_CA_FILE: str?
-  TARGET_MQTT_USER: "str?"
-  TARGET_MQTT_PASS: password?
-  MQTT_CLIENT_SUFFIX: "str?"
-  HA_BASE_TOPIC: "str?"
-  GROWATT_CLOUD: bool
-  GROWATT_CLOUD_CONFIG_FILTER: bool
-  LOG_LEVEL: list(INFO|ERROR|DEBUG)?
-  DUMP_MESSAGES: bool
-  DUMP_DIR: "str?"
-  REGISTER_DEBUG: "bool?"
-  REGISTER_DEBUG_DIR: "str?"
-  REGISTER_DEBUG_MAX_REGISTER: "int?"
-  REGISTER_DEBUG_CHANGES_ONLY: "bool?"
-  DEVICE_TIMEOUT: "int?"
-  MAX_SLOTS: "int?"
-  MAX_BAT: "str?"
-  AVAILABILITY_SENSOR: bool
-  TZ: str
-  KEEP_BATTERY_POSITION: bool
+options: {}
+schema: {}
