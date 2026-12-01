@@ -7,7 +7,8 @@ import os
 import secrets
 from pathlib import Path
 
-from grobro.broker.migration_runtime import prepare_migration, verify_migration_route
+from grobro.broker.migration_runtime import prepare_migration, verify_migration_route, validate_prepared_transition
+from grobro.broker.ha_route_probe import verify_ha_publish_route
 from grobro.broker.status import snapshot
 from grobro.ha.device_inventory import get_device_inventory
 from grobro.ha.supervisor_config import _addon_info, save_addon_options
@@ -76,3 +77,42 @@ def verify_internal_transition(*, directory=None):
     if (new.username, new.password) != (os.getenv("HA_BROKER_USER"), os.getenv("HA_BROKER_PASS")):
         raise ValueError("Saved internal credentials differ from live connection")
     return verify_migration_route(old, new, directory=directory)
+
+
+def change_internal_transition(*, target, confirmed=False, directory=None):
+    """Change only Better GroBro's HA target after a verified preparation.
+
+    Core is never reconfigured here. Rollback requires the old broker to be
+    reachable through Core again, to avoid silently disconnecting HA entities.
+    No retained messages or registry entries are deleted.
+    """
+    if confirmed is not True or target not in {"builtin", "external"}:
+        raise ValueError("Explicit broker transition confirmation required")
+    options, old, new = _configs()
+    current = options.get("HA_BROKER", "external")
+    status = snapshot()
+    if current == target or current not in {"external", "builtin"} or status["target_mode"] != current:
+        raise ValueError("Saved and running broker modes must agree")
+    base = options.get("HA_BASE_TOPIC", "homeassistant")
+    if base != os.getenv("HA_BASE_TOPIC", "homeassistant"):
+        raise ValueError("Discovery prefix changed")
+    validate_prepared_transition(old, new, base_topic=base, directory=directory)
+    if target == "builtin":
+        if not status["target_connected"]:
+            raise ValueError("Existing external broker must be connected")
+        # Confirm Core still reaches the old broker. The user must separately
+        # reconfigure Core after startup of the internal broker.
+        probe = verify_ha_publish_route(old)
+    else:
+        # A failed internal connection must not prevent recovery. However,
+        # Core must be reachable on the old broker before stopping the new one.
+        probe = verify_ha_publish_route(old)
+    if probe.get("route_verified") is not True:
+        raise ValueError("Original Home Assistant MQTT route not verified")
+    if _addon_info()["options"] != options:
+        raise ValueError("Broker configuration changed during transition")
+    saved = save_addon_options({"HA_BROKER": target})
+    if saved.get("HA_BROKER") != target:
+        raise RuntimeError("Broker mode not saved")
+    return {"mode": target, "restart_required": True,
+            "ha_integration_reconfigured": False, "cleanup_allowed": False}
