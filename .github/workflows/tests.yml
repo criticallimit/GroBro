@@ -82,6 +82,14 @@ jobs:
           # Ubuntu's packaged Mosquitto runs under AppArmor; /tmp configs
           # can be rejected even with mode 0644. Use /etc/mosquitto instead.
           sudo systemctl stop mosquitto || true
+          # The distribution AppArmor profile forbids temporary test configuration
+          # and persistence paths. Use a CI-only profile override on the runner.
+          # The production add-on runs inside its own container, not this profile.
+          if sudo test -f /etc/apparmor.d/usr.sbin.mosquitto; then
+            sudo mkdir -p /etc/apparmor.d/local
+            printf '%s\n' '/tmp/pytest-of-*/ r,' '/tmp/pytest-of-*/** rwk,' | sudo tee -a /etc/apparmor.d/local/usr.sbin.mosquitto >/dev/null
+            sudo apparmor_parser -r /etc/apparmor.d/usr.sbin.mosquitto
+          fi
           sudo install -m 644 /tmp/grobro-mosquitto.conf /etc/mosquitto/ci-source.conf
           sudo install -m 644 /tmp/grobro-target-mosquitto.conf /etc/mosquitto/ci-target.conf
           mosquitto -c /etc/mosquitto/ci-source.conf -d
