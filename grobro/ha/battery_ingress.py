@@ -501,7 +501,7 @@ _INDEX_HTML = r"""<!doctype html>
       <p class="muted" id="broker-auto-help">Vorhandene MQTT-Dienste prüfen. Keine Einstellungen werden automatisch geändert.</p>
       <div class="actions"><button id="broker-auto-check" type="button" class="secondary">Broker prüfen</button><button id="broker-auto-apply" type="button" class="secondary" disabled>Empfehlung übernehmen</button><button id="broker-auto-register" type="button" class="secondary">Internen Broker anmelden</button></div>
       <div id="broker-auto-result" class="status" hidden role="status"></div>
-      <div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button></div>
+      <div class="actions"><button id="migration-status-check" type="button" class="secondary">Migrationsstatus prüfen</button><button id="migration-prepare" type="button" class="secondary">Migration vorbereiten</button><button id="migration-verify" type="button" class="secondary">Migration überprüfen</button></div>
       <div id="migration-status-result" class="status" hidden role="status"></div>
     </div>
     <div class="card">
@@ -1102,6 +1102,30 @@ document.getElementById("migration-status-check").addEventListener("click",async
  }catch(_error){showMessage("migration-status-result",l({de:"Migrationsstatus nicht verfügbar.",en:"Migration status unavailable.",fr:"État de migration indisponible.",es:"Estado de migración no disponible.",nl:"Migratiestatus niet beschikbaar."}),"error");}
  finally{button.disabled=false;}
 });
+const migrationActionLabels={
+ "migration-prepare":{de:"Migration vorbereiten",en:"Prepare migration",fr:"Préparer la migration",es:"Preparar migración",nl:"Migratie voorbereiden"},
+ "migration-verify":{de:"Migration überprüfen",en:"Verify migration",fr:"Vérifier la migration",es:"Verificar migración",nl:"Migratie verifiëren"}
+};
+document.querySelector('[data-tab="mqtt"]')?.addEventListener("click",()=>{
+ for(const [id,labels] of Object.entries(migrationActionLabels))document.getElementById(id).textContent=l(labels);
+});
+async function migrationAction(action){
+ const prepare=action==="prepare";
+ const question=prepare?l({de:"Gespeicherte Broker-Einstellungen verwenden und eigene Discovery-Einträge sichern? Der Broker wird nicht gewechselt.",en:"Use saved broker settings and back up owned discovery entries? The broker will not be switched.",fr:"Utiliser les réglages enregistrés et sauvegarder les entrées propres ? Le broker ne sera pas changé.",es:"¿Usar ajustes guardados y respaldar entradas propias? No se cambiará el broker.",nl:"Opgeslagen instellingen gebruiken en eigen discovery-items opslaan? De broker wordt niet gewijzigd."}):l({de:"Neuen MQTT-Kommunikationsweg und Entitäten prüfen?",en:"Verify the new MQTT route and entities?",fr:"Vérifier la nouvelle connexion MQTT et les entités ?",es:"¿Verificar nueva ruta MQTT y entidades?",nl:"Nieuwe MQTT-route en entiteiten verifiëren?"});
+ if(!window.confirm(question))return;
+ const buttons=["migration-prepare","migration-verify","migration-status-check"].map(id=>document.getElementById(id));
+ buttons.forEach(b=>b.disabled=true);
+ try{
+  const response=await fetch(apiUrl("api/broker-migration/"+action),{method:"POST",headers:{"Content-Type":"application/json","X-GroBro-Setup":"broker"},body:JSON.stringify({confirm:true}),cache:"no-store"});
+  if(!response.ok)throw new Error("blocked");
+  await response.json();
+  buttons[2].disabled=false;
+  buttons[2].click();
+ }catch(_error){showMessage("migration-status-result",l({de:"Migration nicht bestätigt. Gespeicherte Einstellungen, Broker-Verbindung und Entitäten prüfen.",en:"Migration not confirmed. Check saved settings, broker connection and entities.",fr:"Migration non confirmée. Vérifier les réglages, la connexion et les entités.",es:"Migración no confirmada. Comprobar ajustes, conexión y entidades.",nl:"Migratie niet bevestigd. Controleer instellingen, verbinding en entiteiten."}),"error");}
+ finally{buttons[0].disabled=false;buttons[1].disabled=false;buttons[2].disabled=false;}
+}
+document.getElementById("migration-prepare").addEventListener("click",()=>migrationAction("prepare"));
+document.getElementById("migration-verify").addEventListener("click",()=>migrationAction("verify"));
 function updateBrokerFields(){
   const groups=[
     ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
@@ -1793,6 +1817,23 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/")
         payload = self._read_json_body()
         if payload is None:
+            return
+
+        if path.endswith(("/api/broker-migration/prepare", "/api/broker-migration/verify")):
+            if self.headers.get("X-GroBro-Setup") != "broker" or self.headers.get_content_type() != "application/json" or payload.get("confirm") is not True:
+                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
+                return
+            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
+                self._send_json({"error": "Setup already running"}, HTTPStatus.CONFLICT)
+                return
+            try:
+                from grobro.broker.internal_transition import prepare_internal_transition, verify_internal_transition
+                result = prepare_internal_transition(confirmed=True) if path.endswith("/prepare") else verify_internal_transition()
+                self._send_json(result)
+            except (RuntimeError, ValueError, OSError, TypeError, KeyError):
+                self._send_json({"error": "Migration not confirmed"}, HTTPStatus.CONFLICT)
+            finally:
+                _CLOUD_SETUP_LOCK.release()
             return
 
         if path.endswith(("/api/broker-auto/apply", "/api/broker-auto/register")):
