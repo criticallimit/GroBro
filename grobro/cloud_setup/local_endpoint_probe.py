@@ -79,4 +79,4 @@ def verify_local_endpoint(source, plan, *, timeout=10):
     host = values[17]
     matches = isinstance(host, str) and host.strip() == plan["target"]["host"] and port == plan["target"]["port"]
     return {"endpoint_matches_target": matches, "reason": "target_observed" if matches else "endpoint_mismatch",
-            "write_allowed": False, "local_recovery_verified": False}
+            "write_allowed": False, "local_recovery_verified": False, "connection_identity": identity if matches else None}
