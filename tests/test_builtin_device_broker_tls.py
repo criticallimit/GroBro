@@ -309,3 +309,29 @@ def test_garbage_doesnt_stop_the_broker(broker):
     client.loop_stop()
 
 
+
+
+def test_recovery_command_never_retargets_reconnected_device(broker):
+    first = Raw(broker)
+    second = None
+    try:
+        first.send(_connect(SERIAL.encode()))
+        assert first.read_packet()[0] == packets.CONNACK
+        assert wait_for(lambda: broker.device_info().get(SERIAL, {}).get("connected"))
+        info = broker.device_info()[SERIAL]
+        identity = (info["connected_since"], info["logins"])
+        second = Raw(broker)
+        second.send(_connect(SERIAL.encode()))
+        assert second.read_packet()[0] == packets.CONNACK
+        assert wait_for(lambda: broker.device_info()[SERIAL]["logins"] > identity[1])
+        assert not broker.publish_to_session(f"s/33/{SERIAL}", b"stale", identity)
+        fresh = broker.device_info()[SERIAL]
+        assert broker.publish_to_session(f"s/33/{SERIAL}", b"current",
+                                         (fresh["connected_since"], fresh["logins"]))
+        kind, payload = second.read_packet()
+        assert kind == packets.PUBLISH
+        assert payload.endswith(b"current")
+    finally:
+        first.close()
+        if second is not None:
+            second.close()
