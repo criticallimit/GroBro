@@ -510,7 +510,7 @@ _INDEX_HTML = r"""<!doctype html>
       <div id="source-transition-result" class="status" hidden role="status"></div>
       <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
-        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER" disabled><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
         <p id="device-broker-help" class="field full help" hidden></p>
         <div class="field"><label for="cfg-DEVICE_BROKER_ALLOW">Erlaubte Seriennummern</label><input id="cfg-DEVICE_BROKER_ALLOW" type="text"></div>
         <div class="field"><label for="cfg-DEVICE_BROKER_CERT">TLS-Zertifikat</label><input id="cfg-DEVICE_BROKER_CERT" type="text"></div>
@@ -526,7 +526,7 @@ _INDEX_HTML = r"""<!doctype html>
       <h2>Home Assistant / Ziel-MQTT</h2>
       <div class="cloud-leds" role="status"><span><i id="target-broker-led" class="cloud-led"></i><b id="target-broker-status">–</b></span></div>
       <div class="grid">
-        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER" disabled><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
         <p id="ha-broker-help" class="field full help" hidden></p>
         <div class="field"><label for="cfg-HA_BROKER_USER">Interner Benutzername</label><input id="cfg-HA_BROKER_USER" type="text"></div>
         <div class="field"><label for="cfg-HA_BROKER_PASS">Internes Passwort</label><input id="cfg-HA_BROKER_PASS" type="password"></div>
@@ -2042,15 +2042,20 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
             return
 
         if path.endswith("/api/config"):
+            if not _CLOUD_SETUP_LOCK.acquire(blocking=False):
+                self._send_json({"error": "Broker setup already running"}, HTTPStatus.CONFLICT)
+                return
             try:
                 options = payload.get("options")
                 if not isinstance(options, dict):
                     raise SupervisorConfigError("Ungültige Optionen")
-                save_addon_options(options)
+                save_addon_options(options, allow_mode_transition=False)
                 self._send_json({"ok": True, "restart": True})
                 schedule_restart()
             except SupervisorConfigError as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.BAD_REQUEST)
+            finally:
+                _CLOUD_SETUP_LOCK.release()
             return
 
         if path.endswith("/api/assignments"):
