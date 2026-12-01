@@ -20,7 +20,20 @@ build_from:
   aarch64: "ghcr.io/home-assistant/aarch64-python"
 map:
   - share:rw
+ports:
+  7006/tcp: null
+  1883/tcp: null
+ports_description:
+  7006/tcp: Built-in Growatt TLS device broker
+  1883/tcp: Built-in Home Assistant MQTT broker (local network only)
 options:
+  DEVICE_BROKER: external
+  DEVICE_BROKER_ALLOW: ""
+  DEVICE_BROKER_CERT: ""
+  DEVICE_BROKER_KEY: ""
+  HA_BROKER: external
+  HA_BROKER_USER: ""
+  HA_BROKER_PASS: ""
   SOURCE_MQTT_HOST: homeassistant.local
   SOURCE_MQTT_PORT: 7006
   SOURCE_MQTT_TLS: true
@@ -54,6 +67,13 @@ options:
   KEEP_BATTERY_POSITION: false
 
 schema:
+  DEVICE_BROKER: list(external|builtin)?
+  DEVICE_BROKER_ALLOW: str?
+  DEVICE_BROKER_CERT: str?
+  DEVICE_BROKER_KEY: str?
+  HA_BROKER: list(external|builtin)?
+  HA_BROKER_USER: str?
+  HA_BROKER_PASS: password?
   SOURCE_MQTT_HOST: str
   SOURCE_MQTT_PORT: int
   SOURCE_MQTT_TLS: bool
