@@ -19,6 +19,7 @@ def env(monkeypatch, tmp_path):
     probe = Mock(return_value={"route_verified": True})
     save = Mock(side_effect=lambda patch: {**options, **patch})
     monkeypatch.setattr(transition, "validate_prepared_transition", validate)
+    monkeypatch.setattr(transition, "check_shared_mqtt_dependencies", Mock(return_value={"shared_mqtt_detected": False}))
     monkeypatch.setattr(transition, "verify_ha_publish_route", probe)
     monkeypatch.setattr(transition, "save_addon_options", save)
     return options, state, validate, probe, save, tmp_path
@@ -84,3 +85,13 @@ def test_option_race_never_saves(env):
     with pytest.raises(ValueError, match="changed"):
         transition.change_internal_transition(target="builtin", confirmed=True, directory=directory)
     save.assert_not_called()
+
+
+def test_shared_broker_never_switches(env, monkeypatch):
+    options, state, validate, probe, save, directory = env
+    monkeypatch.setattr(transition, "check_shared_mqtt_dependencies",
+                        Mock(return_value={"shared_mqtt_detected": True}))
+    with pytest.raises(ValueError, match="Other MQTT entities"):
+        transition.change_internal_transition(target="builtin", confirmed=True, directory=directory)
+    save.assert_not_called()
+    probe.assert_not_called()
