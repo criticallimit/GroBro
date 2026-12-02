@@ -19,6 +19,13 @@ _LOG_SESSION_RESET = False
 _PROCESS_LOG_MARKER = f"BETTER_GROBRO_SESSION_{uuid.uuid4().hex}"
 _PROCESS_STARTED_AT = datetime.now().astimezone().isoformat(timespec="seconds")
 _ALLOWED_OPTIONS = {
+    "DEVICE_BROKER",
+    "DEVICE_BROKER_ALLOW",
+    "DEVICE_BROKER_CERT",
+    "DEVICE_BROKER_KEY",
+    "HA_BROKER",
+    "HA_BROKER_USER",
+    "HA_BROKER_PASS",
     "SOURCE_MQTT_HOST",
     "SOURCE_MQTT_PORT",
     "SOURCE_MQTT_TLS",
@@ -49,6 +56,13 @@ _ALLOWED_OPTIONS = {
 }
 _RETIRED_OPTIONS = {"PUBLISH_SENSORS_RETAINED", "FILTER_DATA_GLITCHES"}
 _DEFAULTS = {
+    "DEVICE_BROKER": "external",
+    "DEVICE_BROKER_ALLOW": "",
+    "DEVICE_BROKER_CERT": "",
+    "DEVICE_BROKER_KEY": "",
+    "HA_BROKER": "external",
+    "HA_BROKER_USER": "",
+    "HA_BROKER_PASS": "",
     "SOURCE_MQTT_HOST": "homeassistant.local",
     "SOURCE_MQTT_PORT": 7006,
     "SOURCE_MQTT_TLS": True,
@@ -279,10 +293,12 @@ def normalize_options(raw: dict) -> dict:
         if isinstance(value, (dict, list)):
             raise SupervisorConfigError(f"{key}: Text erwartet")
         text = "" if value is None else str(value)
-        if key not in {"SOURCE_MQTT_PASS", "TARGET_MQTT_PASS"}:
+        if key not in {"SOURCE_MQTT_PASS", "TARGET_MQTT_PASS", "HA_BROKER_PASS"}:
             text = text.strip()
         if key in {"SOURCE_MQTT_HOST", "TARGET_MQTT_HOST"} and not text:
             raise SupervisorConfigError(f"{key}: MQTT-Host darf nicht leer sein")
+        if key in {"DEVICE_BROKER", "HA_BROKER"} and text not in {"external", "builtin"}:
+            raise SupervisorConfigError(f"{key}: external oder builtin erwartet")
         if key == "HA_BASE_TOPIC":
             if any(char in text for char in ("+", "#", "\x00")):
                 raise SupervisorConfigError("HA_BASE_TOPIC enthält ungültige MQTT-Zeichen")
@@ -363,6 +379,13 @@ def save_addon_options(raw_changes: dict) -> dict:
             if key not in _RETIRED_OPTIONS
         }
         merged.update(changes)
+        if merged.get("HA_BROKER") == "builtin":
+            user = merged.get("HA_BROKER_USER", "")
+            password = merged.get("HA_BROKER_PASS", "")
+            if not user or not password or ":" in user or any(c in user + password for c in "\r\n\x00"):
+                raise SupervisorConfigError("Interner HA-Broker benötigt gültige Zugangsdaten")
+        if merged.get("DEVICE_BROKER") == "builtin" and bool(merged.get("DEVICE_BROKER_CERT")) != bool(merged.get("DEVICE_BROKER_KEY")):
+            raise SupervisorConfigError("TLS-Zertifikat und Schlüssel gemeinsam angeben")
         _supervisor_request(
             "POST",
             "/addons/self/options",

@@ -497,7 +497,13 @@ _INDEX_HTML = r"""<!doctype html>
   <section id="tab-mqtt" class="tab">
     <div class="card">
       <h2>Growatt / Quell-MQTT</h2>
+      <div class="cloud-leds" role="status"><span><i id="source-broker-led" class="cloud-led"></i><b id="source-broker-status">–</b></span><span id="source-broker-count" hidden></span></div>
       <div class="grid">
+        <div class="field"><label for="cfg-DEVICE_BROKER">Broker-Modus</label><select id="cfg-DEVICE_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <p id="device-broker-help" class="field full help" hidden></p>
+        <div class="field"><label for="cfg-DEVICE_BROKER_ALLOW">Erlaubte Seriennummern</label><input id="cfg-DEVICE_BROKER_ALLOW" type="text"></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER_CERT">TLS-Zertifikat</label><input id="cfg-DEVICE_BROKER_CERT" type="text"></div>
+        <div class="field"><label for="cfg-DEVICE_BROKER_KEY">TLS-Schlüssel</label><input id="cfg-DEVICE_BROKER_KEY" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_HOST">Host</label><input id="cfg-SOURCE_MQTT_HOST" type="text"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_PORT">Port</label><input id="cfg-SOURCE_MQTT_PORT" type="number" min="1" max="65535"></div>
         <div class="field"><label for="cfg-SOURCE_MQTT_USER">Benutzername</label><input id="cfg-SOURCE_MQTT_USER" type="text"></div>
@@ -507,7 +513,12 @@ _INDEX_HTML = r"""<!doctype html>
     </div>
     <div class="card">
       <h2>Home Assistant / Ziel-MQTT</h2>
+      <div class="cloud-leds" role="status"><span><i id="target-broker-led" class="cloud-led"></i><b id="target-broker-status">–</b></span></div>
       <div class="grid">
+        <div class="field"><label for="cfg-HA_BROKER">Broker-Modus</label><select id="cfg-HA_BROKER"><option value="external">Extern</option><option value="builtin">Intern</option></select></div>
+        <p id="ha-broker-help" class="field full help" hidden></p>
+        <div class="field"><label for="cfg-HA_BROKER_USER">Interner Benutzername</label><input id="cfg-HA_BROKER_USER" type="text"></div>
+        <div class="field"><label for="cfg-HA_BROKER_PASS">Internes Passwort</label><input id="cfg-HA_BROKER_PASS" type="password"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_HOST">Host</label><input id="cfg-TARGET_MQTT_HOST" type="text"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_PORT">Port</label><input id="cfg-TARGET_MQTT_PORT" type="number" min="1" max="65535"></div>
         <div class="field"><label for="cfg-TARGET_MQTT_USER">Benutzername</label><input id="cfg-TARGET_MQTT_USER" type="text"></div>
@@ -578,7 +589,7 @@ _INDEX_HTML = r"""<!doctype html>
 
 <script>
 const AUTO="__auto__", EMPTY="__empty__";
-let batteryState=null, configState=null, configBaseline=null, currentLang="de", logTimer=null, logFollowTail=true, logLastText=null;
+let batteryState=null, configState=null, configBaseline=null, currentLang="de", brokerTimer=null, brokerRequestActive=false, logTimer=null, logFollowTail=true, logLastText=null;
 const TEXTS={
   en:{
     "Konfiguration und Batterie-Zuordnung":"Configuration and battery assignment","Zurück zum Add-on":"Back to add-on",
@@ -594,6 +605,7 @@ const TEXTS={
     "Availability-Sensor":"Availability sensor","Zusätzlichen Online-Sensor erzeugen":"Create an additional online sensor",
     
     "HA Basis-Topic":"HA base topic","MQTT Client-Suffix":"MQTT client suffix","Zeitzone":"Timezone",
+    "Broker-Modus":"Broker mode","Extern":"External","Intern":"Internal","Erlaubte Seriennummern":"Allowed serial numbers","TLS-Zertifikat":"TLS certificate","TLS-Schlüssel":"TLS key","Interner Benutzername":"Internal username","Internes Passwort":"Internal password",
     "Growatt / Quell-MQTT":"Growatt / source MQTT","Host":"Host","Port":"Port","Benutzername":"Username","Passwort":"Password",
     "TLS aktivieren":"Enable TLS","Home Assistant / Ziel-MQTT":"Home Assistant / target MQTT","Cloud-Weiterleitung":"Cloud forwarding",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Forward messages to/from Growatt Cloud","Konfigurationsfilter":"Configuration filter",
@@ -618,6 +630,7 @@ const TEXTS={
     "Availability-Sensor":"Capteur de disponibilité","Zusätzlichen Online-Sensor erzeugen":"Créer un capteur en ligne supplémentaire",
     
     "HA Basis-Topic":"Topic de base HA","MQTT Client-Suffix":"Suffixe client MQTT","Zeitzone":"Fuseau horaire",
+    "Broker-Modus":"Mode du broker","Extern":"Externe","Intern":"Interne","Erlaubte Seriennummern":"Numéros de série autorisés","TLS-Zertifikat":"Certificat TLS","TLS-Schlüssel":"Clé TLS","Interner Benutzername":"Utilisateur interne","Internes Passwort":"Mot de passe interne",
     "Growatt / Quell-MQTT":"Growatt / MQTT source","Host":"Hôte","Port":"Port","Benutzername":"Nom d'utilisateur","Passwort":"Mot de passe",
     "TLS aktivieren":"Activer TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT cible","Cloud-Weiterleitung":"Transfert cloud",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Transférer les messages vers/depuis Growatt Cloud","Konfigurationsfilter":"Filtre de configuration",
@@ -641,6 +654,7 @@ const TEXTS={
     "Geräte-Timeout (Sekunden)":"Tiempo de espera del dispositivo (segundos)","Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.":"Tras este tiempo sin telemetría, las entidades pasan a no disponibles pero permanecen en Home Assistant.",
     "Availability-Sensor":"Sensor de disponibilidad","Zusätzlichen Online-Sensor erzeugen":"Crear un sensor en línea adicional",
     "HA Basis-Topic":"Topic base de HA","MQTT Client-Suffix":"Sufijo de cliente MQTT","Zeitzone":"Zona horaria",
+    "Broker-Modus":"Modo del broker","Extern":"Externo","Intern":"Interno","Erlaubte Seriennummern":"Números de serie permitidos","TLS-Zertifikat":"Certificado TLS","TLS-Schlüssel":"Clave TLS","Interner Benutzername":"Usuario interno","Internes Passwort":"Contraseña interna",
     "Growatt / Quell-MQTT":"Growatt / MQTT origen","Host":"Host","Port":"Puerto","Benutzername":"Usuario","Passwort":"Contraseña",
     "TLS aktivieren":"Activar TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT destino","Cloud-Weiterleitung":"Reenvío a la nube",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Reenviar mensajes hacia/desde Growatt Cloud","Konfigurationsfilter":"Filtro de configuración",
@@ -664,6 +678,7 @@ const TEXTS={
     "Geräte-Timeout (Sekunden)":"Apparaattime-out (seconden)","Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.":"Na deze tijd zonder telemetrie worden de entiteiten niet beschikbaar, maar blijven ze in Home Assistant behouden.",
     "Availability-Sensor":"Beschikbaarheidssensor","Zusätzlichen Online-Sensor erzeugen":"Extra online-sensor maken",
     "HA Basis-Topic":"HA-basistopic","MQTT Client-Suffix":"MQTT-clientsuffix","Zeitzone":"Tijdzone",
+    "Broker-Modus":"Brokermodus","Extern":"Extern","Intern":"Intern","Erlaubte Seriennummern":"Toegestane serienummers","TLS-Zertifikat":"TLS-certificaat","TLS-Schlüssel":"TLS-sleutel","Interner Benutzername":"Interne gebruikersnaam","Internes Passwort":"Intern wachtwoord",
     "Growatt / Quell-MQTT":"Growatt / bron-MQTT","Host":"Host","Port":"Poort","Benutzername":"Gebruikersnaam","Passwort":"Wachtwoord",
     "TLS aktivieren":"TLS inschakelen","Home Assistant / Ziel-MQTT":"Home Assistant / doel-MQTT","Cloud-Weiterleitung":"Cloud-doorsturen",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Berichten naar/van Growatt Cloud doorsturen","Konfigurationsfilter":"Configuratiefilter",
@@ -719,6 +734,7 @@ function selectedHomeAssistantLanguage() {
   }
 }
 const CONFIG_KEYS=[
+"DEVICE_BROKER","DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY","HA_BROKER","HA_BROKER_USER","HA_BROKER_PASS",
 "SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_TLS","SOURCE_MQTT_USER","SOURCE_MQTT_PASS",
 "TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_TLS","TARGET_MQTT_USER","TARGET_MQTT_PASS",
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
@@ -744,6 +760,11 @@ function activateTab(name){
     logTimer=setInterval(()=>loadLogs().catch(()=>{}),5000);
   }
   if(name==="cloud")loadCloudStatus().catch(()=>{});
+  if(brokerTimer){clearInterval(brokerTimer);brokerTimer=null;}
+  if(name==="mqtt"){
+    loadBrokerStatus();
+    brokerTimer=setInterval(loadBrokerStatus,5000);
+  }
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -995,8 +1016,32 @@ document.getElementById("battery-save").addEventListener("click",async()=>{
   showMessage("battery-message",l({de:"Batterie-Zuordnung gespeichert. Rückkehr zum Add-on…",fr:"Affectation enregistrée. Retour à l'add-on…",es:"Asignación guardada. Volviendo al complemento…",nl:"Batterijtoewijzing opgeslagen. Terug naar de add-on…",en:"Battery assignment saved. Returning to add-on…"}));setTimeout(goBackToAddon, 900);
 });
 
+function updateBrokerFields(){
+  const groups=[
+    ["DEVICE_BROKER",["DEVICE_BROKER_ALLOW","DEVICE_BROKER_CERT","DEVICE_BROKER_KEY"],["SOURCE_MQTT_HOST","SOURCE_MQTT_PORT","SOURCE_MQTT_USER","SOURCE_MQTT_PASS","SOURCE_MQTT_TLS"],"device-broker-help",
+      l({de:"Netzwerk: 7006/tcp freigeben, sofern kein anderer Dienst den Port belegt. Zertifikat und Schlüssel leer lassen für automatische Erstellung.",en:"Network: map 7006/tcp if available. Leave certificate and key empty for automatic generation.",fr:"Réseau : mapper 7006/tcp si disponible. Laisser le certificat et la clé vides pour la génération automatique.",es:"Red: asignar 7006/tcp si está disponible. Dejar certificado y clave vacíos para generarlos automáticamente.",nl:"Netwerk: wijs 7006/tcp toe indien beschikbaar. Laat certificaat en sleutel leeg voor automatische aanmaak."})],
+    ["HA_BROKER",["HA_BROKER_USER","HA_BROKER_PASS"],["TARGET_MQTT_HOST","TARGET_MQTT_PORT","TARGET_MQTT_USER","TARGET_MQTT_PASS","TARGET_MQTT_TLS"],"ha-broker-help",
+      l({de:"Netzwerk: 1883/tcp freigeben (nur lokales Netz) und die MQTT-Integration von Home Assistant mit diesen Zugangsdaten verbinden. Vorhandene Portbelegung prüfen.",en:"Network: map 1883/tcp (local network only) and configure the Home Assistant MQTT integration with these credentials. Check existing port usage.",fr:"Réseau : mapper 1883/tcp (réseau local uniquement) et configurer MQTT dans Home Assistant avec ces identifiants. Vérifier les ports occupés.",es:"Red: asignar 1883/tcp (solo red local) y configurar MQTT en Home Assistant con estas credenciales. Comprobar los puertos ocupados.",nl:"Netwerk: wijs 1883/tcp toe (alleen lokaal netwerk) en configureer MQTT in Home Assistant met deze gegevens. Controleer poortgebruik."})]
+  ];
+  for(const [mode,internal,external,helpId,help] of groups){
+    const builtin=document.getElementById("cfg-"+mode).value==="builtin";
+    for(const [keys,hide] of [[internal,!builtin],[external,builtin]]){
+      for(const key of keys){
+        const field=document.getElementById("cfg-"+key)?.closest(".field");
+        if(field)field.hidden=hide;
+      }
+    }
+    const note=document.getElementById(helpId);
+    note.hidden=!builtin;note.textContent=help;
+  }
+}
+for(const key of ["DEVICE_BROKER","HA_BROKER"]){
+  document.getElementById("cfg-"+key).addEventListener("change",updateBrokerFields);
+}
+updateBrokerFields();
 function fillConfig(options){
   for(const key of CONFIG_KEYS){const el=document.getElementById("cfg-"+key);if(!el)continue;const value=options[key];if(BOOL_KEYS.has(key))el.checked=Boolean(value);else el.value=value??"";}
+  updateBrokerFields();
 }
 document.getElementById("cfg-MAX_BAT").addEventListener("change",renderBatteries);
 function collectConfig(){
@@ -1006,6 +1051,38 @@ function collectConfigChanges(){
   if(configBaseline===null)throw new Error("Konfiguration konnte nicht geladen werden");
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
+}
+function renderBrokerStatus(state){
+  const words={
+    connected:l({de:"Verbunden",en:"Connected",fr:"Connecté",es:"Conectado",nl:"Verbonden"}),
+    active:l({de:"Aktiv",en:"Active",fr:"Actif",es:"Activo",nl:"Actief"}),
+    disconnected:l({de:"Nicht verbunden",en:"Disconnected",fr:"Déconnecté",es:"Desconectado",nl:"Niet verbonden"}),
+    unknown:l({de:"Status unbekannt",en:"Status unknown",fr:"État inconnu",es:"Estado desconocido",nl:"Status onbekend"}),
+    internal:l({de:"Intern",en:"Internal",fr:"Interne",es:"Interno",nl:"Intern"}),
+    external:l({de:"Extern",en:"External",fr:"Externe",es:"Externo",nl:"Extern"})
+  };
+  for(const side of ["source","target"]){
+    const connected=state?.[side+"_connected"];
+    const mode=state?.[side+"_mode"];
+    const status=connected===true?(side==="source"&&mode==="builtin"?words.active:words.connected):connected===false?words.disconnected:words.unknown;
+    document.getElementById(side+"-broker-led").className="cloud-led"+(connected===true?" ok":connected===false?" off":"");
+    document.getElementById(side+"-broker-status").textContent=(mode==="builtin"?words.internal+" · ":mode==="external"?words.external+" · ":"")+status;
+  }
+  const count=document.getElementById("source-broker-count");
+  count.hidden=!(state?.source_mode==="builtin"&&state.source_connected===true&&Number.isInteger(state.connected_devices));
+  count.textContent=count.hidden?"":l({de:"Verbundene Geräte",en:"Connected devices",fr:"Appareils connectés",es:"Dispositivos conectados",nl:"Verbonden apparaten"})+": "+state.connected_devices;
+}
+async function loadBrokerStatus(){
+  if(brokerRequestActive)return;
+  brokerRequestActive=true;
+  const controller=new AbortController();
+  const timeout=setTimeout(()=>controller.abort(),4000);
+  try{
+    const response=await fetch(apiUrl("api/broker-status"),{cache:"no-store",signal:controller.signal});
+    if(!response.ok)throw new Error("Broker status unavailable");
+    renderBrokerStatus(await response.json());
+  }catch(error){renderBrokerStatus(null);}
+  finally{clearTimeout(timeout);brokerRequestActive=false;}
 }
 async function loadCloudStatus(){
   const r=await fetch(apiUrl("api/cloud-status"),{cache:"no-store"});
@@ -1462,6 +1539,10 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
+        if path.endswith("/api/broker-status"):
+            from grobro.broker.status import snapshot
+            self._send_json(snapshot())
+            return
         if path.endswith("/api/cloud-status"):
             from grobro.grobro.client import _current_cloud_policy
             self._send_json(cloud_status_snapshot(enabled=_current_cloud_policy().enabled))
