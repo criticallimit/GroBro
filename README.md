@@ -18,7 +18,7 @@ Better GroBro builds on [Robert Zaage's GroBro](https://github.com/robertzaage/G
 
 ## Current version
 
-Better GroBro 3.4.2 — small bugfixes
+Better GroBro 3.4.3 — small bugfixes
 
 ### What Better GroBro offers
 
