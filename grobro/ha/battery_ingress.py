@@ -434,7 +434,7 @@ _INDEX_HTML = r"""<!doctype html>
       <div class="dashboard-section-title">
         <div>
           <h3>Batterien</h3>
-          <p class="muted">Bat1 ist der NOAH Master, Bat2–Bat4 erscheinen je nach vorhandener Batterie.</p>
+          <p class="muted">Bat1 ist die NOAH- oder NEXA-Hauptbatterie. Bat2–Bat4 sind die Erweiterungsbatterien.</p>
         </div>
       </div>
       <div id="overview-battery-cards" class="battery-cards">
@@ -761,6 +761,10 @@ function configuredBatteryCount(device){
     const slot=Number(item.physical_slot);
     if(Number.isInteger(slot))highest=Math.max(highest,Math.min(4,slot));
   }
+  for(const slot of [2,3,4]){
+    const manual=device?.manual?.[String(slot)];
+    if(device?.automatic?.[String(slot)] || (manual && manual!==AUTO)) highest=Math.max(highest,slot);
+  }
   return highest;
 }
 function visibleAssignmentSlots(device){
@@ -825,10 +829,10 @@ function renderOverviewBatteries(){
   const host=document.getElementById("overview-battery-cards");host.replaceChildren();
   const inventory=(batteryState&&Array.isArray(batteryState.inventory))?batteryState.inventory:[];
   const positionDevices=(batteryState&&Array.isArray(batteryState.devices))?batteryState.devices:[];
-  const noahDevices=inventory.filter(item=>String(item.family||"").toLowerCase()==="noah");
+  const batteryDevices=inventory.filter(item=>["noah","nexa"].includes(String(item.family||"").toLowerCase()));
   let count=0;
 
-  for(const item of noahDevices){
+  for(const item of batteryDevices){
     const positionDevice=positionDevices.find(device=>device.device_id===item.device_id)||{
       device_id:item.device_id,detected:[],automatic:{},manual:{}
     };
@@ -853,7 +857,7 @@ function renderOverviewBatteries(){
       title.textContent="Bat "+slot;
 
       const serialLine=document.createElement("div");serialLine.className="muted";
-      serialLine.textContent=serial||item.device_id;
+      serialLine.textContent=serial||(slot===1?item.device_id:"–");
 
       const assignment=document.createElement("div");assignment.className="battery-assignment";
       if(slot===1){
@@ -918,11 +922,11 @@ function renderOverviewBatteries(){
   if(!count){
     const empty=document.createElement("div");empty.className="overview-empty";
     empty.textContent=l({
-      de:"Noch keine NOAH-Batteriedaten empfangen. Bat1 ist der NOAH Master; Bat2 bis Bat4 erscheinen automatisch, sobald sie vorhanden sind.",
-      en:"No NOAH battery telemetry received yet. Bat1 is the NOAH master; Bat2 to Bat4 appear automatically when present.",
-      fr:"Aucune télémétrie de batterie NOAH reçue. Bat1 est le maître NOAH ; Bat2 à Bat4 apparaissent automatiquement lorsqu'elles sont présentes.",
-      es:"Aún no se recibió telemetría de batería NOAH. Bat1 es el maestro NOAH; Bat2 a Bat4 aparecen automáticamente cuando están presentes.",
-      nl:"Nog geen NOAH-batterijtelemetrie ontvangen. Bat1 is de NOAH-master; Bat2 tot Bat4 verschijnen automatisch zodra ze aanwezig zijn."
+      de:"Noch keine NOAH- oder NEXA-Batteriedaten empfangen. Bat1 ist die Hauptbatterie; Bat2 bis Bat4 sind Erweiterungsbatterien.",
+      en:"No NOAH or NEXA battery telemetry received yet. Bat1 is the master battery; Bat2 to Bat4 are expansion batteries.",
+      fr:"Aucune télémétrie de batterie NOAH ou NEXA reçue. Bat1 est la batterie principale ; Bat2 à Bat4 sont les extensions.",
+      es:"Aún no se recibió telemetría de batería NOAH o NEXA. Bat1 es la batería principal; Bat2 a Bat4 son las extensiones.",
+      nl:"Nog geen NOAH- of NEXA-batterijtelemetrie ontvangen. Bat1 is de hoofdbatterij; Bat2 tot Bat4 zijn uitbreidingsbatterijen."
     });
     host.appendChild(empty);
   }
