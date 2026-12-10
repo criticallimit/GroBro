@@ -120,6 +120,159 @@
     }
   },
   "holding_registers": {
+    "slot1_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 342,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 1 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot2_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 344,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 2 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot3_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 346,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 3 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot4_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 348,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 4 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot5_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 350,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 5 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot6_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 352,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 6 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot7_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 354,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 7 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot8_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 356,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 8 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
+    "slot9_weekdays_raw": {
+      "growatt": {
+        "position": {
+          "register_no": 358,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Slot 9 Weekdays Raw",
+        "publish": false,
+        "type": "sensor"
+      }
+    },
     "charge_limit": {
       "growatt": {
         "position": {
