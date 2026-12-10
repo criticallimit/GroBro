@@ -116,3 +116,65 @@ def test_nexa_ingress_state_contains_full_serials_and_manual_assignment(tmp_path
     ]
     assert entry["manual"]["2"] == PACK_B
     assert entry["automatic"]["3"] == PACK_B
+
+
+def test_nexa_replacement_cannot_steal_a_reserved_logical_slot():
+    old_a, old_b, old_c = PACK_A, PACK_B, "0PVP000PACKC003"
+    replacement = "0PVP000PACKD004"
+    client = SimpleNamespace(_battery_position_maps={
+        NEXA: {old_a: 2, old_b: 3, old_c: 4},
+    })
+    frame = {"batteryPackageQuantity": 2, "battery1Serial": NEXA,
+             "battery2Serial": replacement, "battery2Soc": 85}
+    with patch("grobro.ha.battery_position._manual_positions", return_value={}), patch(
+        "grobro.ha.battery_position._record_detected_serials"
+    ):
+        result, _, strict = prepare_nexa_battery_payload(client, NEXA, frame, use_stable_auto=True)
+    assert strict
+    assert "battery2Soc" not in result
+    assert "battery3Soc" not in result
+    assert "battery4Soc" not in result
+    assert client._battery_position_maps[NEXA] == {old_a: 2, old_b: 3, old_c: 4}
+
+
+def test_nexa_explicit_manual_replacement_is_allowed():
+    replacement = "0PVP000PACKD004"
+    client = SimpleNamespace(_battery_position_maps={
+        NEXA: {PACK_A: 2, PACK_B: 3, "0PVP000PACKC003": 4},
+    })
+    frame = {"batteryPackageQuantity": 2, "battery1Serial": NEXA,
+             "battery2Serial": replacement, "battery2Soc": 85}
+    with patch("grobro.ha.battery_position._manual_positions", return_value={NEXA: {2: replacement}}), patch(
+        "grobro.ha.battery_position._record_detected_serials"
+    ):
+        result, highest, strict = prepare_nexa_battery_payload(client, NEXA, frame, use_stable_auto=True)
+    assert strict and highest == 2
+    assert result["battery2Serial"] == replacement
+    assert result["battery2Soc"] == 85
+
+
+def test_nexa_duplicate_serials_are_not_mapped():
+    client = SimpleNamespace(_battery_position_maps={})
+    frame = {"batteryPackageQuantity": 3, "battery1Serial": NEXA,
+             "battery2Serial": PACK_A, "battery2Soc": 17,
+             "battery3Serial": PACK_A, "battery3Soc": 48}
+    with patch("grobro.ha.battery_position._manual_positions", return_value={}), patch(
+        "grobro.ha.battery_position._record_detected_serials"
+    ) as record:
+        result, _, strict = prepare_nexa_battery_payload(client, NEXA, frame, use_stable_auto=True)
+    assert strict
+    assert "battery2Soc" not in result and "battery3Soc" not in result
+    assert client._battery_position_maps == {}
+    record.assert_not_called()
+
+
+def test_nexa_unreadable_assignment_storage_does_not_fall_back_to_physical_slots():
+    client = SimpleNamespace()
+    frame = {"batteryPackageQuantity": 2, "battery1Serial": NEXA,
+             "battery2Serial": PACK_A, "battery2Soc": 17}
+    with patch("grobro.ha.battery_position._manual_positions", return_value={}), patch(
+        "grobro.ha.battery_position._record_detected_serials"
+    ), patch("grobro.ha.battery_position._position_maps", side_effect=OSError("unreadable")):
+        result, _, strict = prepare_nexa_battery_payload(client, NEXA, frame, use_stable_auto=True)
+    assert strict
+    assert "battery2Soc" not in result
