@@ -753,6 +753,31 @@ class TestClientOnMessage:
         client._client.on_message(None, None, msg)
         client.on_input_register.assert_called_once()
 
+    @pytest.mark.parametrize("raw, expected", [(0, None), (30000, 0), (29900, -100), (30100, 100)])
+    def test_noah_smart_meter_explicit_unavailable_and_real_zero(self, client, raw, expected):
+        from grobro.grobro import parser
+        from grobro.model.modbus_message import HEADER_SIZE, METADATA_SIZE, GrowattModbusMessage
+
+        plain = bytearray(parser.unscramble((DATA_DIR / "NoahReadInputRegisters_0-124.bin").read_bytes()))
+        message = GrowattModbusMessage.parse_grobro(plain)
+        block = next(block for block in message.register_blocks if block.start <= 19 <= block.end)
+        values = bytearray(block.values)
+        offset = (19 - block.start) * 2
+        values[offset:offset + 2] = raw.to_bytes(2, "big")
+        block.values = bytes(values)
+        block_offset = HEADER_SIZE + METADATA_SIZE
+        for preceding in message.register_blocks:
+            if preceding is block:
+                break
+            block_offset += preceding.size()
+        plain[block_offset:block_offset + block.size()] = block.build_grobro()
+        msg = _msg("c/33/0PVP0000TEST0001", parser.unscramble(bytes(plain)))
+        client._client.on_message(None, None, msg)
+        client.on_input_register.assert_called_once()
+        payload = client.on_input_register.call_args.args[0].payload
+        assert "meter_power" in payload
+        assert payload["meter_power"] == expected
+
     @pytest.mark.parametrize("raw_state, expected", list(enumerate([
         "Off", "1 On", "2 On", "1&2 On", "3 On", "1&3 On", "2&3 On",
         "1&2&3 On", "4 On", "1&4 On", "2&4 On", "1&2&4 On", "3&4 On",
