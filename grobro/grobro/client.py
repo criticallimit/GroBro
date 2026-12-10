@@ -1064,6 +1064,18 @@ class Client:
                         data_raw = modbus_message.get_data(register.growatt.position)
                         value = register.growatt.data.parse(data_raw)
                         if value is None:
+                            # A received explicit unavailable marker is different
+                            # from a missing register. Publish null so HA clears
+                            # the previous measurement instead of retaining it.
+                            options = register.growatt.data.float_options
+                            if (
+                                options is not None
+                                and options.unavailable is not None
+                                and data_raw is not None
+                                and len(data_raw) == register.growatt.position.size
+                                and int.from_bytes(data_raw, "big") == options.unavailable
+                            ):
+                                state.payload[name] = None
                             continue
                         # Workaround for broken NEO night messages with impossible PV power.
                         if (
