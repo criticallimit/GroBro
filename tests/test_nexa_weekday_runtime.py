@@ -1,0 +1,92 @@
+"""NEXA weekday runtime integration checks using a fake MQTT transport."""
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
+
+from grobro.ha.nexa_weekday_runtime import (
+    handle_weekday_command, invalidate_weekdays, observe_weekday_word,
+)
+from grobro.model.modbus_function import GrowattModbusFunction
+
+NEXA = "0HVR0000TEST0001"
+
+
+def _client():
+    return SimpleNamespace(
+        on_command=Mock(return_value=(0, 1)),
+        config_reads_ready=Mock(return_value=True),
+        _client=Mock(),
+    )
+
+
+def _observe(client, word):
+    return observe_weekday_word(client, NEXA, "slot1_weekdays_raw", word,
+                                base_topic="homeassistant", max_slots=1)
+
+
+def _edit(client, day, value, **kw):
+    return handle_weekday_command(client, NEXA, f"slot1_{day}", value, max_slots=1, **kw)
+
+
+def _writes(client):
+    return [call.args[0].value for call in client.on_command.call_args_list
+            if call.args[0].function == GrowattModbusFunction.PRESET_SINGLE_REGISTER]
+
+
+def test_unknown_register_reads_first_and_does_not_write():
+    client = _client()
+    assert _edit(client, "monday", "OFF")
+    assert _writes(client) == []
+    cmd = client.on_command.call_args.args[0]
+    assert cmd.register_no == 342
+    assert cmd.function == GrowattModbusFunction.READ_SINGLE_REGISTER
+    _observe(client, 0)
+    assert _writes(client) == []
+
+
+def test_sequential_changes_only_follow_matching_confirmation():
+    client = _client()
+    _observe(client, 0x8001)
+    _edit(client, "tuesday", "ON")
+    _edit(client, "wednesday", "ON")
+    assert _writes(client) == [0x8003]
+    assert _observe(client, 0x8001)
+    assert _writes(client) == [0x8003]
+    assert _observe(client, 0x8003)
+    assert _writes(client) == [0x8003, 0x8007]
+    assert _observe(client, 0x8007)
+    assert _writes(client) == [0x8003, 0x8007]
+    client._client.publish.assert_any_call(
+        f"homeassistant/switch/grobro/{NEXA}/slot1_wednesday/get", "ON", retain=False)
+
+
+def test_late_confirmation_does_not_replay_queued_change():
+    client = _client()
+    with patch("grobro.ha.nexa_weekday_runtime.time.monotonic", return_value=100):
+        _observe(client, 1)
+        _edit(client, "tuesday", "ON")
+        _edit(client, "wednesday", "ON")
+    with patch("grobro.ha.nexa_weekday_runtime.time.monotonic", return_value=111):
+        _observe(client, 3)
+    assert _writes(client) == [3]
+
+
+def test_reconnect_discards_queued_intent_and_retained_commands():
+    client = _client()
+    _observe(client, 1)
+    _edit(client, "tuesday", "ON")
+    _edit(client, "wednesday", "ON")
+    invalidate_weekdays(client)
+    _observe(client, 3)
+    _edit(client, "friday", "ON", retained=True)
+    assert _writes(client) == [3]
+
+
+def test_transport_rejection_invalidates_confirmation():
+    client = _client()
+    _observe(client, 1)
+    client.on_command.return_value = (4, 1)
+    _edit(client, "tuesday", "ON")
+    client.on_command.return_value = (0, 2)
+    _edit(client, "wednesday", "ON")
+    assert _writes(client) == [3]
+    assert client.on_command.call_args.args[0].function == GrowattModbusFunction.READ_SINGLE_REGISTER
