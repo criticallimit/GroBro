@@ -620,7 +620,13 @@ class Client:
             device_id = ha_input.device_id
             self.__refresh_device_activity(device_id)
 
+            from grobro.ha.nexa_weekday_runtime import observe_weekday_word
             for value in ha_input.payload:
+                if observe_weekday_word(
+                    self, device_id, value.name, value.value,
+                    base_topic=HA_BASE_TOPIC, max_slots=MAX_SLOTS,
+                ):
+                    continue
                 if not _should_publish_holding_state(
                     self,
                     device_id,
@@ -699,6 +705,8 @@ class Client:
     def handle_source_ready(self) -> None:
         """Restart interrupted reads after the source broker acknowledges c/#."""
         self.__reset_config_read_state()
+        from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
+        invalidate_weekdays(self)
         # An earlier NEO power read may have been lost with the source connection.
         # Let the next live NEO telemetry retry it through the existing path.
         from grobro.ha.neo_power_runtime import clear_neo_inverter_power_read_cache
@@ -781,6 +789,8 @@ class Client:
         from grobro.ha.cleanup import clear_reconnect_caches
         clear_reconnect_caches(self)
 
+        from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
+        invalidate_weekdays(self)
         # Retained availability from an earlier HA/process session must not keep
         # stale values looking current. Fresh device traffic sets them online.
         self.__publish_offline_devices()
@@ -833,6 +843,8 @@ class Client:
             # Reconnection will clear and rebuild publication caches.
             self._bridge_online_pending = True
             self._ha_mqtt_connected = False
+            from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
+            invalidate_weekdays(self)
         LOG.warning("Home Assistant MQTT disconnected; device states will recover on reconnect")
 
     def __on_connect_fail(self, client, userdata):
@@ -899,6 +911,17 @@ class Client:
         if not known_registers:
             LOG.info("Ignoring command for unrecognized Growatt device %s", device_id)
             return
+
+        # Raw weekday words must never be directly writable through generic controls.
+        if model.is_family(device_id, "nexa") and cmd_name.endswith("_weekdays_raw") and action == "set":
+            return
+        if cmd_type == "switch" and action == "set":
+            from grobro.ha.nexa_weekday_runtime import handle_weekday_command
+            if handle_weekday_command(
+                self, device_id, cmd_name, msg.payload.decode().strip().upper(),
+                max_slots=MAX_SLOTS, retained=getattr(msg, "retain", False) is True,
+            ):
+                return
 
         # Buttons
         if cmd_type == "button":
@@ -1187,6 +1210,9 @@ class Client:
             arm_timeout(effective_device_timeout(self, device_id), device_id)
 
     def __publish_availability(self, device_id: str, online: bool):
+        if not online:
+            from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
+            invalidate_weekdays(self, device_id)
         # Paho can accept an outgoing publish into a local queue while offline.
         # Never turn a device card green until the broker reconnects.
         if not getattr(self, "_ha_mqtt_connected", False):
