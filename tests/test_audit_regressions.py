@@ -367,6 +367,11 @@ def test_cancelled_config_timer_cannot_affect_restarted_read_all(clients, stage)
         assert list(target._config_read_queues[DEVICE]) == queued
         timers = target._read_all_start_timers if stage == "kickoff" else target._config_read_timers
         assert timers[DEVICE] is current
+        # Keep the device active: this test verifies stale timer isolation,
+        # independently of the offline-device cancellation policy.
+        from time import monotonic
+
+        target._device_last_seen[DEVICE] = monotonic()
         current.function(*current.args, **current.kwargs)
         assert target.on_config_read.call_count == sent + 1
 
