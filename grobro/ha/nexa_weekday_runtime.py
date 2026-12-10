@@ -29,6 +29,7 @@ def _entry(client, device_id, slot):
     return _entries(client).setdefault((device_id, slot), {
         "sequence": WeekdayWriteSequence(), "seen": None, "sent": None,
         "initial_reads": 0, "last_initial_read": None,
+        "published": {}, "base_topic": None,
     })
 
 
@@ -62,6 +63,25 @@ def _advance(client, device_id, slot, entry):
     LOG.warning("NEXA %s slot %s weekday write/readback rejected", device_id, slot)
 
 
+def _publish_confirmed_days(client, device_id, slot, entry):
+    word = entry["sequence"].confirmed
+    base_topic = entry["base_topic"]
+    if word is None or base_topic is None:
+        return
+    for day, enabled in decode_weekdays(word).items():
+        state = "ON" if enabled else "OFF"
+        if entry["published"].get(day) == state:
+            continue
+        topic = f"{base_topic}/switch/grobro/{device_id}/slot{slot}_{day}/get"
+        try:
+            result = client._client.publish(topic, state, retain=False)
+        except Exception:
+            LOG.warning("NEXA %s slot %s weekday state publish failed; will retry", device_id, slot)
+            continue
+        if publish_succeeded(result):
+            entry["published"][day] = state
+
+
 def initialize_weekdays_on_telemetry(client, device_id, *, max_slots):
     """Read each configured slot once per connection, with one bounded retry.
 
@@ -71,10 +91,14 @@ def initialize_weekdays_on_telemetry(client, device_id, *, max_slots):
     """
     if not is_family(device_id, "nexa") or not getattr(client, "_ha_mqtt_connected", False):
         return
+    slots = range(1, min(max_slots, 9) + 1)
+    # Retry only state publications that MQTT did not accept, never reads or writes.
+    for slot in slots:
+        entry = _entry(client, device_id, slot)
+        _publish_confirmed_days(client, device_id, slot, entry)
     if not callable(client.config_reads_ready) or not client.config_reads_ready():
         return
     now = time.monotonic()
-    slots = range(1, min(max_slots, 9) + 1)
     for slot in slots:
         entry = _entry(client, device_id, slot)
         last = entry["last_initial_read"]
@@ -108,11 +132,8 @@ def observe_weekday_word(client, device_id, name, word, *, base_topic, max_slots
         return True
     entry["seen"] = now
     entry["sent"] = None
-    for day, enabled in decode_weekdays(word).items():
-        client._client.publish(
-            f"{base_topic}/switch/grobro/{device_id}/slot{slot}_{day}/get",
-            "ON" if enabled else "OFF", retain=False,
-        )
+    entry["base_topic"] = base_topic
+    _publish_confirmed_days(client, device_id, slot, entry)
     _advance(client, device_id, slot, entry)
     return True
 
