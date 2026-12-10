@@ -1,0 +1,46 @@
+name: Publish approved 3.4.4 release
+on:
+  push:
+    branches:
+      - criticallimit/release-3.4.4
+    paths:
+      - ".github/workflows/publish-3.4.4.yml"
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RELEASE_SHA: 0e9d59f7f03952fb1eb99b1002f014043891078d
+      OLD_SHA: 5863af1663a139f25ebe1fadab7888d0c64c334a
+    steps:
+      - name: Verify the approved source and existing rollback tag
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GH_REPO/commits/v3.4.3" --jq .sha)" = "$OLD_SHA"
+          if gh release view v3.4.4 >/dev/null 2>&1; then
+            echo "Release already exists; refusing to overwrite"
+            exit 1
+          fi
+      - name: Verify CI for the exact published commit
+        run: |
+          set -euo pipefail
+          run_id=""
+          for attempt in {1..20}; do
+            run_id="$(gh run list --workflow tests.yml --branch main --commit "$RELEASE_SHA" --event push --json databaseId --jq '.[0].databaseId // empty')"
+            if [ -n "$run_id" ]; then break; fi
+            sleep 3
+          done
+          test -n "$run_id"
+          gh run watch "$run_id" --exit-status --interval 10
+      - name: Create the approved release
+        run: |
+          set -euo pipefail
+          test "$(gh api "repos/$GH_REPO/git/ref/heads/main" --jq .object.sha)" = "$RELEASE_SHA"
+          gh release create v3.4.4 --target "$RELEASE_SHA" --title "Better GroBro 3.4.4" --notes "minor bugfixes" --latest
+          test "$(gh api "repos/$GH_REPO/commits/v3.4.4" --jq .sha)" = "$RELEASE_SHA"
