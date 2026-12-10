@@ -84,7 +84,7 @@ def _valid(value) -> bool:
     return isinstance(value, (str, bool))
 
 
-def merge_state(client, device_id: str, payload: dict, known_registers, *, detected_bat_count: int, max_bat: int, preserve_assignment_gaps: bool = False) -> dict:
+def merge_state(client, device_id: str, payload: dict, known_registers, *, detected_bat_count: int, max_bat: int, preserve_assignment_gaps: bool = False, strict_logical_slots: bool = False) -> dict:
     """Preserve recent stable measurements missing from an incomplete device frame.
 
     A disconnected battery sometimes sends zero placeholders even though its
@@ -116,7 +116,12 @@ def merge_state(client, device_id: str, payload: dict, known_registers, *, detec
             if preserve_assignment_gaps and slot is not None and name not in result:
                 continue
             value = result.get(name)
+            if strict_logical_slots and slot is not None and slot >= 2 and not _valid(value):
+                # Never backfill an unidentified or empty logical expansion slot.
+                continue
             placeholder = (
+                not strict_logical_slots
+                and
                 slot is not None
                 and slot > detected_bat_count
                 and value in (0, 0.0, "", None)
