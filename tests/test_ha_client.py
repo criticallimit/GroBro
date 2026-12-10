@@ -1976,3 +1976,34 @@ def test_locally_accepted_state_is_deduplicated_without_broker_ack(ha_client):
         if call.args and call.args[0] == topic
     ]
     assert len(state_calls) == 1
+
+
+def test_nexa_weekday_opt_in_discovery_and_command_gate(ha_client):
+    from grobro.ha.discovery_payload import build_discovery_payload
+
+    device = "0HVR0000TEST0001"
+    known = get_known_registers(device)
+    kwargs = dict(base_topic="homeassistant", bridge_topic="homeassistant/bridge",
+                  effective_max_bat=1, pv_count=None, max_slots=1,
+                  device_timeout=120, availability_sensor=False)
+    default = build_discovery_payload(device, known, {}, **kwargs)["cmps"]
+    enabled = build_discovery_payload(device, known, {}, nexa_weekday_controls=True, **kwargs)["cmps"]
+    assert len(set(enabled) - set(default)) == 7
+    assert all(enabled[k]["optimistic"] is False for k in set(enabled) - set(default))
+    assert all(default[k] == enabled[k] for k in default)
+
+    ha_client.config_reads_ready = MagicMock(return_value=True)
+    msg = _msg(f"homeassistant/switch/grobro/{device}/slot1_monday/set", b"ON")
+    with patch("grobro.ha.client.NEXA_WEEKDAY_CONTROLS", False):
+        ha_client._client.on_message(None, None, msg)
+        ha_client.on_command.assert_not_called()
+        raw = _msg(f"homeassistant/number/grobro/{device}/slot1_weekdays_raw/set", b"127")
+        ha_client._client.on_message(None, None, raw)
+        ha_client.on_command.assert_not_called()
+        read = _msg(f"homeassistant/button/grobro/{device}/slot1_weekdays_raw/read")
+        ha_client._client.on_message(None, None, read)
+        ha_client.on_command.assert_not_called()
+    with patch("grobro.ha.client.NEXA_WEEKDAY_CONTROLS", True):
+        ha_client._client.on_message(None, None, msg)
+        assert ha_client.on_command.call_args.args[0].register_no == 342
+        assert ha_client.on_command.call_args.args[0].function == GrowattModbusFunction.READ_SINGLE_REGISTER
