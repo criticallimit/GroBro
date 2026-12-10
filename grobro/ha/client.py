@@ -91,14 +91,14 @@ def _detect_bat_count(payload: dict) -> int:
     return count
 
 
-def _resolve_max_bat(device_id: str, payload: dict | None = None) -> int:
+def _resolve_max_bat(device_id: str, payload: dict | None = None, *, logical_max: int = 1) -> int:
     if isinstance(MAX_BAT, int):
         return max(1, min(4, MAX_BAT))
     if payload is not None:
         count = _detect_bat_count(payload)
         # Auto mode remembers the largest confirmed stack; a short disconnect
         # must not delete entities assigned to stable battery serial numbers.
-        count = max(count, _MAX_BAT_CACHE.get(device_id, 1))
+        count = max(count, min(4, logical_max), _MAX_BAT_CACHE.get(device_id, 1))
         _MAX_BAT_CACHE[device_id] = count
         return count
     return _MAX_BAT_CACHE.get(device_id, 1)
@@ -512,7 +512,9 @@ class Client:
                 self, device_id, state_payload, use_stable_auto=KEEP_BATTERY_POSITION,
             )
 
-        effective_max_bat = _resolve_max_bat(device_id, state_payload)
+        effective_max_bat = _resolve_max_bat(
+            device_id, state_payload, logical_max=stable_logical_max if strict_nexa_slots else 1,
+        )
         if stable_logical_max > effective_max_bat:
             effective_max_bat = stable_logical_max
 
