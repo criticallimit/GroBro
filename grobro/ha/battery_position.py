@@ -405,6 +405,7 @@ def _stabilize_battery_payload_locked(
     *,
     use_stable_auto: bool = True,
     prepared: tuple[dict[int, str], dict] | None = None,
+    strict_reserved_slots: bool = False,
 ) -> tuple[dict, int]:
     """Return payload remapped to stable logical battery slots.
 
@@ -441,6 +442,12 @@ def _stabilize_battery_payload_locked(
 
     mapping = all_positions.setdefault(device_id, {})
     changed = False
+    if strict_reserved_slots and getattr(client, "_battery_positions_read_failed", False):
+        # Only explicit manual mappings are trustworthy until storage recovers.
+        current_serials = {slot: serial for slot, serial in current_serials.items()
+                           if serial in manual_assignments.values()}
+        payload = {key: value for key, value in payload.items()
+                   if _logical_slot_from_key(key) is None or _logical_slot_from_key(key) in current_serials}
 
     if use_stable_auto:
         # Existing serial assignments reserve their logical slots even while the
@@ -522,6 +529,9 @@ def _stabilize_battery_payload_locked(
             logical_slot = None
 
         if logical_slot is None:
+            # In strict NEXA mode a new serial cannot inherit the history of
+            # an absent pack. Explicit manual assignment remains possible.
+            protected_slots = set(mapping.values()) if strict_reserved_slots and use_stable_auto else set()
             candidates = (
                 [physical_slot]
                 if physical_slot in _TRACKED_SLOTS
@@ -533,6 +543,7 @@ def _stabilize_battery_payload_locked(
                     for slot in candidates
                     if slot not in reserved_manual_slots
                     and slot not in used_slots
+                    and slot not in protected_slots
                 ),
                 None,
             )
@@ -661,7 +672,7 @@ def prepare_nexa_battery_payload(client, device_id: str, payload: dict, *, use_s
                          if _logical_slot_from_key(key) in serials})
         mapped, highest = _stabilize_battery_payload_locked(
             client, device_id, filtered, use_stable_auto=use_stable_auto,
-            prepared=(serials, assignments),
+            prepared=(serials, assignments), strict_reserved_slots=True,
         )
         return mapped, highest, True
 
