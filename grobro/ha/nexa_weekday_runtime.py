@@ -28,6 +28,7 @@ def invalidate_weekdays(client, device_id=None):
 def _entry(client, device_id, slot):
     return _entries(client).setdefault((device_id, slot), {
         "sequence": WeekdayWriteSequence(), "seen": None, "sent": None,
+        "initial_reads": 0, "last_initial_read": None,
     })
 
 
@@ -59,6 +60,35 @@ def _advance(client, device_id, slot, entry):
     sequence.invalidate()
     entry["sent"] = None
     LOG.warning("NEXA %s slot %s weekday write/readback rejected", device_id, slot)
+
+
+def initialize_weekdays_on_telemetry(client, device_id, *, max_slots):
+    """Read each configured slot once per connection, with one bounded retry.
+
+    Only live telemetry drives initialization. Confirmed slots are not polled.
+    At most one startup read is sent per telemetry callback, and no new slot
+    is queried while a previous initialization read is still outstanding.
+    """
+    if not is_family(device_id, "nexa") or not getattr(client, "_ha_mqtt_connected", False):
+        return
+    if not callable(client.config_reads_ready) or not client.config_reads_ready():
+        return
+    now = time.monotonic()
+    slots = range(1, min(max_slots, 9) + 1)
+    for slot in slots:
+        entry = _entry(client, device_id, slot)
+        last = entry["last_initial_read"]
+        if entry["sequence"].confirmed is None and last is not None and now - last < CONFIRM_TIMEOUT:
+            return
+    for slot in slots:
+        entry = _entry(client, device_id, slot)
+        if entry["sequence"].confirmed is not None or entry["initial_reads"] >= 2:
+            continue
+        entry["initial_reads"] += 1
+        entry["last_initial_read"] = now
+        if not _send(client, device_id, weekday_register(device_id, slot)):
+            LOG.warning("NEXA %s slot %s initial weekday read rejected", device_id, slot)
+        return
 
 
 def observe_weekday_word(client, device_id, name, word, *, base_topic, max_slots):
