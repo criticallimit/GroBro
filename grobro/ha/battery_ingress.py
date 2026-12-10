@@ -484,6 +484,7 @@ _INDEX_HTML = r"""<!doctype html>
       <h2>Home Assistant</h2>
       <div class="grid">
         <div class="field"><label for="cfg-MAX_SLOTS">Zeitfenster</label><select id="cfg-MAX_SLOTS"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select><div class="help">Anzahl der Batterie-Zeitfenster in Home Assistant.</div></div>
+        <div class="field"><label>NEXA – Wochentage (experimentell)</label><div class="check"><input id="cfg-NEXA_WEEKDAY_CONTROLS" type="checkbox">Neue Wochentagsschalter aktivieren</div><div class="help">Nur für NEXA; standardmäßig deaktiviert. Erfordert Neustart des Add-ons.</div></div>
         <div class="field"><label for="cfg-DEVICE_TIMEOUT">Geräte-Timeout (Sekunden)</label><input id="cfg-DEVICE_TIMEOUT" type="number" min="1" step="1"><div class="help">Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.</div></div>
         <div class="field"><label>Availability-Sensor</label><div class="check"><input id="cfg-AVAILABILITY_SENSOR" type="checkbox">Zusätzlichen Online-Sensor erzeugen</div></div>
         <div class="field"><label for="cfg-HA_BASE_TOPIC">HA Basis-Topic</label><input id="cfg-HA_BASE_TOPIC" type="text"></div>
@@ -724,10 +725,10 @@ const CONFIG_KEYS=[
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
 "DUMP_MESSAGES","DUMP_DIR","REGISTER_DEBUG","REGISTER_DEBUG_DIR","REGISTER_DEBUG_MAX_REGISTER",
 "REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","MAX_SLOTS","MAX_BAT",
-"AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION"];
+"AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION","NEXA_WEEKDAY_CONTROLS"];
 const BOOL_KEYS=new Set(["SOURCE_MQTT_TLS","TARGET_MQTT_TLS","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER",
 "DUMP_MESSAGES","REGISTER_DEBUG","REGISTER_DEBUG_CHANGES_ONLY",
-"AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION"]);
+"AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION","NEXA_WEEKDAY_CONTROLS"]);
 const INT_KEYS=new Set(["SOURCE_MQTT_PORT","TARGET_MQTT_PORT","REGISTER_DEBUG_MAX_REGISTER","DEVICE_TIMEOUT","MAX_SLOTS"]);
 
 function apiUrl(suffix){const path=window.location.pathname.replace(/\/+$/,"");return path+"/"+suffix.replace(/^\/+/, "");}
