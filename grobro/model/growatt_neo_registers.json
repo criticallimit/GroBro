@@ -1957,7 +1957,7 @@
           "size": 2
         },
         "data": {
-          "data_type": "STRING"
+          "data_type": "INT"
         }
       },
       "homeassistant": {
