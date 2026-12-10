@@ -132,3 +132,31 @@ def test_startup_only_when_both_mqtt_connections_ready():
     invalidate_weekdays(client)
     initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
     assert client.on_command.call_count == 2
+
+
+def test_confirmed_weekday_publish_retries_only_rejected_state_without_device_query():
+    client = _client()
+    client._ha_mqtt_connected = True
+    client._client.publish.side_effect = [(4, 1)] + [(0, 1)] * 6
+    _observe(client, 0)
+    assert client._client.publish.call_count == 7
+    client._client.publish.side_effect = None
+    client._client.publish.return_value = (0, 2)
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    assert client._client.publish.call_count == 8
+    client._client.publish.assert_called_with(
+        f"homeassistant/switch/grobro/{NEXA}/slot1_monday/get", "ON", retain=False)
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    _observe(client, 0)
+    assert client._client.publish.call_count == 8
+    assert client.on_command.call_count == 0
+
+
+def test_confirmed_weekday_changes_publish_only_changed_days():
+    client = _client()
+    _observe(client, 0)
+    _observe(client, 0x3F)
+    assert client._client.publish.call_count == 8
+    client._client.publish.assert_called_with(
+        f"homeassistant/switch/grobro/{NEXA}/slot1_sunday/get", "OFF", retain=False)
+    assert client.on_command.call_count == 0
