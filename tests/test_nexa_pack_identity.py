@@ -1,6 +1,11 @@
 """NEXA pack identity as observed in upstream issue #257."""
+from types import SimpleNamespace
+from unittest.mock import patch
+
 import pytest
 
+from grobro.ha.battery_position import prepare_nexa_battery_payload
+from grobro.ha.sensor_cache import merge_state
 from grobro.model.growatt_registers import KNOWN_NEXA_REGISTERS
 
 
@@ -12,3 +17,65 @@ def test_nexa_serial_register(slot, register):
     assert entry.homeassistant.publish is True
     assert entry.growatt.data.parse(b"0PVP000PACKA001\x00") == "0PVP000PACKA001"
     assert entry.growatt.data.parse(bytes(16)) == ""
+
+
+NEXA = "0HVR000TEST0257"
+PACK_A = "0PVP000PACKA001"
+PACK_B = "0PVP000PACKB002"
+
+
+def test_nexa_count_change_never_reassigns_old_serial_to_new_measurements():
+    client = SimpleNamespace(_battery_position_maps={})
+    initial = {"batteryPackageQuantity": 3, "battery1Serial": NEXA,
+               "battery2Serial": PACK_A, "battery2Soc": 17,
+               "battery3Serial": PACK_B, "battery3Soc": 48}
+    transition = {"batteryPackageQuantity": 2, "battery1Serial": NEXA,
+                  "battery2Serial": PACK_A, "battery2Soc": 48}
+    settled = dict(transition, battery2Serial=PACK_B, battery2Soc=0)
+    with patch("grobro.ha.battery_position._manual_positions", return_value={}), patch(
+        "grobro.ha.battery_position._record_detected_serials"
+    ), patch("grobro.ha.battery_position._save_all_positions"):
+        result, highest, strict = prepare_nexa_battery_payload(client, NEXA, initial, use_stable_auto=True)
+        assert strict and highest == 3 and result["battery2Soc"] == 17
+        result, _, _ = prepare_nexa_battery_payload(client, NEXA, transition, use_stable_auto=True)
+        assert "battery2Soc" not in result and "battery3Soc" not in result
+        result, highest, _ = prepare_nexa_battery_payload(client, NEXA, settled, use_stable_auto=True)
+        assert highest == 3 and result["battery3Soc"] == 0
+        assert result["battery3Serial"] == PACK_B and "battery2Soc" not in result
+        returning = dict(initial, battery2Serial=PACK_B, battery2Soc=49,
+                         battery3Serial=PACK_A, battery3Soc=18)
+        result, _, _ = prepare_nexa_battery_payload(client, NEXA, returning, use_stable_auto=True)
+        assert "battery2Soc" not in result
+        result, _, _ = prepare_nexa_battery_payload(client, NEXA, returning, use_stable_auto=True)
+        assert result["battery2Soc"] == 18 and result["battery3Soc"] == 49
+
+
+def test_nexa_manual_assignment_uses_full_serial():
+    client = SimpleNamespace(_battery_position_maps={})
+    frame = {"batteryPackageQuantity": 3, "battery1Serial": NEXA,
+             "battery2Serial": PACK_A, "battery2Soc": 17,
+             "battery3Serial": PACK_B, "battery3Soc": 48}
+    with patch("grobro.ha.battery_position._manual_positions", return_value={NEXA: {2: PACK_B, 3: PACK_A}}), patch(
+        "grobro.ha.battery_position._record_detected_serials"
+    ):
+        result, highest, strict = prepare_nexa_battery_payload(client, NEXA, frame, use_stable_auto=False)
+    assert strict and highest == 3
+    assert result["battery2Serial"] == PACK_B and result["battery2Soc"] == 48
+    assert result["battery3Serial"] == PACK_A and result["battery3Soc"] == 17
+
+
+def test_nexa_strict_slots_do_not_backfill_or_treat_live_zero_as_missing():
+    client = SimpleNamespace(_persistent_sensor_cache={
+        NEXA: {"max_bat": 3, "values": {
+            "battery2Soc": {"value": 17, "observed_at": 1000},
+            "battery3Soc": {"value": 48, "observed_at": 1000},
+        }},
+    })
+    with patch("grobro.ha.sensor_cache.time.time", return_value=1010), patch(
+        "grobro.ha.sensor_cache.flush"
+    ):
+        result = merge_state(client, NEXA, {"battery3Soc": 0}, KNOWN_NEXA_REGISTERS,
+                             detected_bat_count=2, max_bat=3, strict_logical_slots=True)
+    assert "battery2Soc" not in result
+    assert result["battery3Soc"] == 0
+    assert client._persistent_sensor_cache[NEXA]["values"]["battery3Soc"]["value"] == 0
