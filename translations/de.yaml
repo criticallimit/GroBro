@@ -65,6 +65,9 @@ configuration:
   MAX_SLOTS:
     name: Batterie-Zeitfenster
     description: Anzahl der Batterie-Zeitfenster in Home Assistant.
+  NEXA_WEEKDAY_CONTROLS:
+    name: NEXA-Wochentage (experimentell)
+    description: "Aktiviert die neuen NEXA-Wochentagsschalter. Standardmäßig deaktiviert; reale Gerätekompatibilität noch nicht bestätigt."
   MAX_BAT:
     name: Maximale Batterieanzahl
     description: Maximale Anzahl der in Home Assistant angezeigten Batteriemodule. Automatisch verwendet die erkannte Anzahl.
