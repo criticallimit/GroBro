@@ -99,6 +99,9 @@ def test_cloud_publish_exception_does_not_replay_old_packet(clients, error):
 def test_rejected_clock_publish_is_not_counted_as_synchronized(failure):
     callback = MagicMock(side_effect=[failure, (0, None)])
     client = SimpleNamespace(on_config_command=callback, _config_cache={"QMNTEST": None, "0PVPTEST": None})
+    from time import monotonic
+
+    client._device_last_seen = dict.fromkeys(client._config_cache, monotonic())
     assert sync_supported_clocks(client, datetime(2026, 10, 2, 12)) == 1
     assert callback.call_count == 2
     assert all(call.args[1:] == (31, "2026-10-02 12:00:00") for call in callback.call_args_list)
