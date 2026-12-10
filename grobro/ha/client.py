@@ -40,6 +40,7 @@ def _effective_device_timeout(value: int) -> int:
 
 DEVICE_TIMEOUT = _effective_device_timeout(int(os.getenv("DEVICE_TIMEOUT", 120)))
 MAX_SLOTS = int(os.getenv("MAX_SLOTS", "1"))
+NEXA_WEEKDAY_CONTROLS = os.getenv("NEXA_WEEKDAY_CONTROLS", "false").strip().lower() == "true"
 MAX_BAT_RAW = os.getenv("MAX_BAT", "auto")
 try:
     MAX_BAT: int | str = int(MAX_BAT_RAW)
@@ -527,7 +528,8 @@ class Client:
         from grobro.ha.time_sync_runtime import observe_clock_telemetry
         observe_clock_telemetry(self, device_id)
         from grobro.ha.nexa_weekday_runtime import initialize_weekdays_on_telemetry
-        initialize_weekdays_on_telemetry(self, device_id, max_slots=MAX_SLOTS)
+        if NEXA_WEEKDAY_CONTROLS:
+            initialize_weekdays_on_telemetry(self, device_id, max_slots=MAX_SLOTS)
 
         known_registers = get_known_registers(device_id)
         rules = _register_rules(known_registers)
@@ -626,6 +628,8 @@ class Client:
 
             from grobro.ha.nexa_weekday_runtime import observe_weekday_word
             for value in ha_input.payload:
+                if value.name.endswith("_weekdays_raw") and not NEXA_WEEKDAY_CONTROLS:
+                    continue
                 if observe_weekday_word(
                     self, device_id, value.name, value.value,
                     base_topic=HA_BASE_TOPIC, max_slots=MAX_SLOTS,
@@ -917,9 +921,10 @@ class Client:
             return
 
         # Raw weekday words must never be directly writable through generic controls.
-        if model.is_family(device_id, "nexa") and cmd_name.endswith("_weekdays_raw") and action == "set":
-            return
-        if cmd_type == "switch" and action == "set":
+        if model.is_family(device_id, "nexa") and cmd_name.endswith("_weekdays_raw"):
+            if action == "set" or not NEXA_WEEKDAY_CONTROLS:
+                return
+        if NEXA_WEEKDAY_CONTROLS and cmd_type == "switch" and action == "set":
             from grobro.ha.nexa_weekday_runtime import handle_weekday_command
             if handle_weekday_command(
                 self, device_id, cmd_name, msg.payload.decode().strip().upper(),
@@ -946,6 +951,8 @@ class Client:
                 try:
                     # Send all modbus reads first
                     for name, register in known_registers.holding_registers.items():
+                        if name.endswith("_weekdays_raw") and not NEXA_WEEKDAY_CONTROLS:
+                            continue
                         if name.startswith("slot"):
                             try:
                                 if int(name[4]) > MAX_SLOTS:
@@ -1332,6 +1339,7 @@ class Client:
             base_topic=HA_BASE_TOPIC, bridge_topic=self._bridge_topic(),
             effective_max_bat=effective_max_bat, pv_count=self._neo_pv_count.get(device_id),
             max_slots=MAX_SLOTS, device_timeout=DEVICE_TIMEOUT,
+            nexa_weekday_controls=NEXA_WEEKDAY_CONTROLS,
             availability_sensor=AVAILABILITY_SENSOR,
         )
 
@@ -1388,6 +1396,8 @@ class Client:
                 retain=True,
             ))
         for cmd_name, cmd in known_registers.holding_registers.items():
+            if cmd_name.endswith("_weekdays_raw"):
+                continue
             cmd_type = cmd.homeassistant.type
             results.append(self._publish_discovery_message(
                 f"{HA_BASE_TOPIC}/{cmd_type}/grobro/{device_id}_{cmd_name}/config",
