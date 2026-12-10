@@ -97,14 +97,17 @@ def observe_telemetry(device_id: str, payload: dict, max_bat: int = 1) -> None:
         return
 
     observe_wifi_signal(device_id, payload.get("wifi_signal_strength"))
-    serials = _serials_from_payload(payload)
+    family = get_device_family(device_id)
+    is_nexa = family is not None and family.key == "nexa"
+    serials = _serials_from_payload(payload) if not is_nexa else {}
     batteries = []
     for slot in range(1, max(1, min(4, int(max_bat))) + 1):
-        soc = payload.get(f"bat_{slot}_soc_pct")
-        temp = payload.get(f"bat{slot}_temp")
+        soc = payload.get(f"battery{slot}Soc" if is_nexa else f"bat_{slot}_soc_pct")
+        temp = payload.get(f"battery{slot}Temp" if is_nexa else f"bat{slot}_temp")
         battery = {"slot": slot}
-        if slot in serials:
-            battery["serial"] = serials[slot]
+        serial = payload.get(f"battery{slot}Serial") if is_nexa else serials.get(slot)
+        if serial:
+            battery["serial"] = serial
         if soc is not None:
             battery["soc"] = soc
         if temp is not None:
@@ -149,9 +152,10 @@ def observe_battery_cache(device_id: str, payload: dict) -> None:
         batteries = item.get("batteries", [])
         for battery in batteries:
             slot = battery.get("slot")
+            is_nexa = item.get("family") == "nexa"
             for field, inventory_field in (
-                (f"bat_{slot}_soc_pct", "soc"),
-                (f"bat{slot}_temp", "temperature"),
+                (f"battery{slot}Soc" if is_nexa else f"bat_{slot}_soc_pct", "soc"),
+                (f"battery{slot}Temp" if is_nexa else f"bat{slot}_temp", "temperature"),
             ):
                 if field in cached:
                     battery[inventory_field] = payload.get(field)
