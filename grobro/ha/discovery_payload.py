@@ -22,6 +22,7 @@ def _uses_redundant_default_icon(device_class, icon):
 def build_discovery_payload(
     device_id, known_registers, device_info, *, base_topic, bridge_topic,
     effective_max_bat, pv_count, max_slots, device_timeout, availability_sensor,
+    nexa_weekday_controls=False,
 ):
     # prepare discovery payload
     payload: dict = {
@@ -93,7 +94,7 @@ def build_discovery_payload(
                 f"{device_id}/{entry['cmd_id']}/set"
             )
         payload["cmps"][unique_id] = component
-    if model.is_family(device_id, "nexa"):
+    if nexa_weekday_controls and model.is_family(device_id, "nexa"):
         from grobro.ha.nexa_weekdays import WEEKDAYS
         for slot in range(1, min(max_slots, 9) + 1):
             for day in WEEKDAYS:
