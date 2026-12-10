@@ -50,6 +50,7 @@ options:
   REGISTER_DEBUG_CHANGES_ONLY: true
   DEVICE_TIMEOUT: 120
   MAX_SLOTS: 1
+  NEXA_WEEKDAY_CONTROLS: false
   MAX_BAT: "auto"
   AVAILABILITY_SENSOR: false
   TZ: ""
@@ -83,6 +84,7 @@ schema:
   REGISTER_DEBUG_CHANGES_ONLY: "bool?"
   DEVICE_TIMEOUT: "int?"
   MAX_SLOTS: "int?"
+  NEXA_WEEKDAY_CONTROLS: "bool?"
   MAX_BAT: "str?"
   AVAILABILITY_SENSOR: bool
   TZ: str
