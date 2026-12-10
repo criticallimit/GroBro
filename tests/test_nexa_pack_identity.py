@@ -178,3 +178,14 @@ def test_nexa_unreadable_assignment_storage_does_not_fall_back_to_physical_slots
         result, _, strict = prepare_nexa_battery_payload(client, NEXA, frame, use_stable_auto=True)
     assert strict
     assert "battery2Soc" not in result
+
+
+def test_confirmed_nexa_logical_slot_survives_smaller_physical_count():
+    from grobro.ha.client import _resolve_max_bat
+
+    with patch("grobro.ha.client.MAX_BAT", "auto"), patch("grobro.ha.client._MAX_BAT_CACHE", {}):
+        assert _resolve_max_bat(NEXA, {"batteryPackageQuantity": 2}, logical_max=4) == 4
+        assert _resolve_max_bat(NEXA, {"batteryPackageQuantity": 1}) == 4
+        assert _resolve_max_bat(NEXA) == 4
+    with patch("grobro.ha.client.MAX_BAT", 2):
+        assert _resolve_max_bat(NEXA, {"batteryPackageQuantity": 4}, logical_max=4) == 2
