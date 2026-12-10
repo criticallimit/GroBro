@@ -79,3 +79,40 @@ def test_nexa_strict_slots_do_not_backfill_or_treat_live_zero_as_missing():
     assert "battery2Soc" not in result
     assert result["battery3Soc"] == 0
     assert client._persistent_sensor_cache[NEXA]["values"]["battery3Soc"]["value"] == 0
+
+
+def test_nexa_ingress_inventory_uses_logical_values_and_does_not_invent_serials():
+    from grobro.ha import device_inventory
+
+    with patch.object(device_inventory, "_DEVICES", {}):
+        device_inventory.observe_telemetry(NEXA, {
+            "battery1Serial": NEXA, "battery1Soc": 42, "battery1Temp": 12.5,
+            "battery3Serial": PACK_B, "battery3Soc": 0,
+        }, 3)
+        snapshot = device_inventory.get_device_inventory()[0]
+        assert snapshot["family"] == "nexa"
+        assert snapshot["batteries"] == [
+            {"slot": 1, "serial": NEXA, "soc": 42, "temperature": 12.5},
+            {"slot": 2},
+            {"slot": 3, "serial": PACK_B, "soc": 0},
+        ]
+
+
+def test_nexa_ingress_state_contains_full_serials_and_manual_assignment(tmp_path, monkeypatch):
+    from grobro.ha.battery_position import load_battery_ui_state, save_manual_assignments
+
+    monkeypatch.chdir(tmp_path)
+    client = SimpleNamespace()
+    prepare_nexa_battery_payload(client, NEXA, {
+        "batteryPackageQuantity": 3, "battery1Serial": NEXA,
+        "battery2Serial": PACK_A, "battery3Serial": PACK_B,
+    }, use_stable_auto=True)
+    save_manual_assignments(NEXA, {"2": PACK_B, "3": PACK_A})
+    entry = load_battery_ui_state()["devices"][0]
+    assert entry["device_id"] == NEXA
+    assert entry["detected"] == [
+        {"physical_slot": 2, "serial": PACK_A},
+        {"physical_slot": 3, "serial": PACK_B},
+    ]
+    assert entry["manual"]["2"] == PACK_B
+    assert entry["automatic"]["3"] == PACK_B
