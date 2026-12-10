@@ -3,7 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 from grobro.ha.nexa_weekday_runtime import (
-    handle_weekday_command, invalidate_weekdays, observe_weekday_word,
+    handle_weekday_command, initialize_weekdays_on_telemetry, invalidate_weekdays, observe_weekday_word,
 )
 from grobro.model.modbus_function import GrowattModbusFunction
 
@@ -90,3 +90,45 @@ def test_transport_rejection_invalidates_confirmation():
     _edit(client, "wednesday", "ON")
     assert _writes(client) == [3]
     assert client.on_command.call_args.args[0].function == GrowattModbusFunction.READ_SINGLE_REGISTER
+
+
+def test_startup_reads_configured_slots_once_then_stops():
+    client = _client()
+    client._ha_mqtt_connected = True
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=2)
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=2)
+    assert [call.args[0].register_no for call in client.on_command.call_args_list] == [342]
+    _observe(client, 0)
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=2)
+    assert [call.args[0].register_no for call in client.on_command.call_args_list] == [342, 344]
+    observe_weekday_word(client, NEXA, "slot2_weekdays_raw", 1,
+                         base_topic="homeassistant", max_slots=2)
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=2)
+    assert client.on_command.call_count == 2
+    assert _writes(client) == []
+
+
+def test_unanswered_startup_reads_are_bounded():
+    client = _client()
+    client._ha_mqtt_connected = True
+    with patch("grobro.ha.nexa_weekday_runtime.time.monotonic") as clock:
+        for moment in (0, 1, 11, 12, 22, 33, 1000):
+            clock.return_value = moment
+            initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    assert client.on_command.call_count == 2
+    assert _writes(client) == []
+
+
+def test_startup_only_when_both_mqtt_connections_ready():
+    client = _client()
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    client._ha_mqtt_connected = True
+    client.config_reads_ready.return_value = False
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    assert client.on_command.call_count == 0
+    client.config_reads_ready.return_value = True
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    assert client.on_command.call_count == 1
+    invalidate_weekdays(client)
+    initialize_weekdays_on_telemetry(client, NEXA, max_slots=1)
+    assert client.on_command.call_count == 2
