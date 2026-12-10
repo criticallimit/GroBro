@@ -770,13 +770,13 @@ class TestClientOnMessage:
         message = GrowattModbusMessage.parse_grobro(plain)
         assert message.function == GrowattModbusFunction.READ_INPUT_REGISTER
         register = KNOWN_NOAH_REGISTERS.input_registers["heater"]
-        assert register.growatt.position.register_no == 17
+        assert register.growatt.position.register_no == 14
         assert register.growatt.position.offset == 0
         assert register.growatt.position.size == 2
         assert register.growatt.data.data_type == "ENUM"
-        block = next(block for block in message.register_blocks if block.start <= 17 <= block.end)
+        block = next(block for block in message.register_blocks if block.start <= 14 <= block.end)
         values = bytearray(block.values)
-        offset = (17 - block.start) * 2
+        offset = (14 - block.start) * 2
         values[offset:offset + 2] = raw_state.to_bytes(2, "big")
         block.values = bytes(values)
         assert register.growatt.data.parse(message.get_data(register.growatt.position)) == expected
