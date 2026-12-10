@@ -1190,6 +1190,168 @@
     }
   },
   "input_registers": {
+    "battery4Protection": {
+      "growatt": {
+        "position": {
+          "register_no": 68,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 4 Protection",
+        "publish": true,
+        "icon": "mdi:shield-alert-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery4Alarm": {
+      "growatt": {
+        "position": {
+          "register_no": 67,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 4 Alarm",
+        "publish": true,
+        "icon": "mdi:battery-alert-variant-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery3Protection": {
+      "growatt": {
+        "position": {
+          "register_no": 56,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 3 Protection",
+        "publish": true,
+        "icon": "mdi:shield-alert-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery3Alarm": {
+      "growatt": {
+        "position": {
+          "register_no": 55,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 3 Alarm",
+        "publish": true,
+        "icon": "mdi:battery-alert-variant-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery2Protection": {
+      "growatt": {
+        "position": {
+          "register_no": 44,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 2 Protection",
+        "publish": true,
+        "icon": "mdi:shield-alert-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery2Alarm": {
+      "growatt": {
+        "position": {
+          "register_no": 43,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 2 Alarm",
+        "publish": true,
+        "icon": "mdi:battery-alert-variant-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery1Protection": {
+      "growatt": {
+        "position": {
+          "register_no": 32,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 1 Protection",
+        "publish": true,
+        "icon": "mdi:shield-alert-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "battery1Alarm": {
+      "growatt": {
+        "position": {
+          "register_no": 31,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery 1 Alarm",
+        "publish": true,
+        "icon": "mdi:battery-alert-variant-outline",
+        "entity_category": "diagnostic"
+      }
+    },
+    "batteryFaults": {
+      "growatt": {
+        "position": {
+          "register_no": 15,
+          "offset": 0,
+          "size": 2
+        },
+        "data": {
+          "data_type": "INT"
+        }
+      },
+      "homeassistant": {
+        "name": "Battery Faults",
+        "publish": true,
+        "icon": "mdi:battery-alert",
+        "entity_category": "diagnostic"
+      }
+    },
     "heater": {
       "growatt": {
         "position": {
