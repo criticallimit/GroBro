@@ -469,6 +469,8 @@ class Client:
         retry_pending_device_config(self, device_id)
         self.__refresh_config_if_needed(device_id)
         state_payload = state.payload
+        from grobro.ha.fault_diagnostics import observe_fault_codes
+        observe_fault_codes(self, device_id, state_payload)
         observe_device(device_id)
         live_config = self._config_cache.get(device_id)
         if live_config is not None:
