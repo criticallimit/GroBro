@@ -38,7 +38,11 @@ def load_bridge_mqtt_configs():
         prefix="SOURCE",
         defaults=model.MQTTConfig(host="localhost", port=1883),
     )
-    target = model.MQTTConfig.from_env(prefix="TARGET", defaults=source)
+    if os.getenv("TARGET_MQTT_HOST", "").strip().lower() == "auto":
+        from grobro.ha.mqtt_service import discover_mqtt_service
+        target = discover_mqtt_service()
+    else:
+        target = model.MQTTConfig.from_env(prefix="TARGET", defaults=source)
     forward = model.MQTTConfig.from_env(
         prefix="FORWARD",
         defaults=model.MQTTConfig(host="mqtt.growatt.com", port=7006),
