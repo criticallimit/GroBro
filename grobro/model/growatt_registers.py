@@ -173,7 +173,7 @@ class HomeAssistantHoldingRegisterInput(BaseModel):
 
 class HomeAssistantInputRegister(BaseModel):
     device_id: str
-    payload: dict[str, Union[str, float, int]] = Field(default_factory=dict)
+    payload: dict[str, Union[str, float, int, None]] = Field(default_factory=dict)
 
 
 class GroBroInputRegister(BaseModel):
