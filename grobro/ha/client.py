@@ -445,7 +445,7 @@ class Client:
         from types import SimpleNamespace
 
         from grobro.ha.battery_position import (
-            prepare_battery_payload,
+            prepare_battery_payload, prepare_nexa_battery_payload,
         )
         from grobro.ha.device_inventory import observe_device, observe_telemetry, observe_wifi_signal
         from grobro.ha.firmware_runtime import (
@@ -502,7 +502,12 @@ class Client:
             _MAX_BAT_CACHE[device_id] = saved_max_bat(self, device_id)
 
         stable_logical_max = 1
-        if model.uses_noah_protocol(device_id):
+        strict_nexa_slots = False
+        if model.is_family(device_id, "nexa"):
+            state_payload, stable_logical_max, strict_nexa_slots = prepare_nexa_battery_payload(
+                self, device_id, state_payload, use_stable_auto=KEEP_BATTERY_POSITION,
+            )
+        elif model.uses_noah_protocol(device_id):
             state_payload, stable_logical_max = prepare_battery_payload(
                 self, device_id, state_payload, use_stable_auto=KEEP_BATTERY_POSITION,
             )
@@ -566,11 +571,19 @@ class Client:
             self, device_id, payload, known_registers,
             detected_bat_count=_detect_bat_count(state.payload),
             max_bat=effective_max_bat,
+            strict_logical_slots=strict_nexa_slots,
             preserve_assignment_gaps=(
                 KEEP_BATTERY_POSITION
                 and any(key.startswith("bat") and key.endswith("_serial") for key in payload)
             ),
         )
+
+        if strict_nexa_slots and known_registers is not None:
+            # Missing expansion readings must be explicitly unknown in HA.
+            for key, register in known_registers.input_registers.items():
+                slot = _get_bat_number(key)
+                if slot is not None and 2 <= slot <= effective_max_bat and register.homeassistant.publish:
+                    payload.setdefault(key, None)
 
         from grobro.ha.device_inventory import observe_battery_cache
         observe_battery_cache(device_id, payload)
