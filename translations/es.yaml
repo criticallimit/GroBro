@@ -65,6 +65,9 @@ configuration:
   MAX_SLOTS:
     name: Franjas de batería
     description: Número de franjas de programación de batería expuestas en Home Assistant.
+  NEXA_WEEKDAY_CONTROLS:
+    name: Días NEXA (experimental)
+    description: "Activa los interruptores de días NEXA. Desactivado por defecto; compatibilidad física aún no confirmada."
   MAX_BAT:
     name: Número máximo de baterías
     description: Número máximo de módulos de batería mostrados en Home Assistant. Automático usa la cantidad detectada.
