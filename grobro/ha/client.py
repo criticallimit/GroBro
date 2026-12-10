@@ -515,6 +515,8 @@ class Client:
         except Exception:
             LOG.exception("Could not update discovery for %s; continuing with telemetry", device_id)
         self.__refresh_device_activity(device_id)
+        from grobro.ha.time_sync_runtime import observe_clock_telemetry
+        observe_clock_telemetry(self, device_id)
 
         known_registers = get_known_registers(device_id)
         rules = _register_rules(known_registers)
@@ -1516,6 +1518,11 @@ class Client:
 
             self._config_read_inflight.pop(device_id, None)
             self._config_read_timers.pop(device_id, None)
+            # R76 is optional; a missing RSSI reply does not establish an outage.
+            if register_no != 76 and not self.__has_recent_device_activity(device_id):
+                self.__cancel_config_read_sequence(device_id)
+                LOG.info("%s: device inactive; remaining config reads cancelled", _device_label(device_id))
+                return
 
         # continue with next queued register
         self.__kickoff_next_config_read(device_id)
