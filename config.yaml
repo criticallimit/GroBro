@@ -7,6 +7,8 @@ url: https://github.com/criticallimit/GroBro
 ingress: true
 hassio_api: true
 homeassistant_api: true
+services:
+  - mqtt:want
 ingress_port: 8099
 panel_icon: mdi:battery-sync-outline
 panel_title: Better GroBro
