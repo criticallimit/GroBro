@@ -93,6 +93,19 @@ def build_discovery_payload(
                 f"{device_id}/{entry['cmd_id']}/set"
             )
         payload["cmps"][unique_id] = component
+    if model.is_family(device_id, "nexa"):
+        from grobro.ha.nexa_weekdays import WEEKDAYS
+        for slot in range(1, min(max_slots, 9) + 1):
+            for day in WEEKDAYS:
+                key = f"slot{slot}_{day}"
+                uid = f"grobro_{device_id}_cmd_{key}"
+                topic = f"{base_topic}/switch/grobro/{device_id}/{key}"
+                payload["cmps"][uid] = {
+                    "platform": "switch", "name": f"Slot {slot} {day.title()}",
+                    "unique_id": uid, "command_topic": topic + "/set",
+                    "state_topic": topic + "/get", "optimistic": False,
+                    "icon": "mdi:calendar-week",
+                }
     # Config command: Restart Datalogger (Register 32 / Value 1)
     restart_uid = f"grobro_{device_id}_restart_datalogger"
     payload["cmps"][restart_uid] = {
