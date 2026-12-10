@@ -258,6 +258,9 @@ def test_time_sync_targets_every_supported_family_but_not_raq_gateway():
         on_config_command=lambda dev, reg, value: calls.append((dev, reg, value)),
     )
 
+    from time import monotonic
+
+    client._device_last_seen = dict.fromkeys(client._config_cache, monotonic())
     count = _sync_supported_clocks(client, datetime(2026, 9, 5, 12, 0, 0))
     assert count == 7
     assert {dev for dev, _, _ in calls} == {
