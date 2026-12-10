@@ -50,6 +50,12 @@ jobs:
 
     steps:
       - uses: actions/checkout@v6
+      - name: Checkout immutable 3.4.3 compatibility baseline
+        uses: actions/checkout@v6
+        with:
+          ref: 5863af1663a139f25ebe1fadab7888d0c64c334a
+          path: .compat-343
+          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -101,4 +107,5 @@ jobs:
           E2E_MQTT_HOST: 127.0.0.1
           E2E_MQTT_PORT: "1883"
           E2E_MQTT_TARGET_PORT: "1884"
+          GROBRO_COMPAT_BASE: ${{ github.workspace }}/.compat-343
         run: python -m pytest tests/ -v --cov=grobro --cov-report=term-missing --cov-report=xml
