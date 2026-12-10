@@ -65,6 +65,9 @@ configuration:
   MAX_SLOTS:
     name: Battery time slots
     description: Number of battery scheduling slots exposed in Home Assistant.
+  NEXA_WEEKDAY_CONTROLS:
+    name: NEXA weekdays (experimental)
+    description: "Enable NEXA weekday switches. Disabled by default; physical device compatibility is not yet confirmed."
   MAX_BAT:
     name: Maximum batteries
     description: Maximum number of battery modules shown in Home Assistant. Auto uses the detected count.
