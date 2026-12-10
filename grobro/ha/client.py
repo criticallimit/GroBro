@@ -524,6 +524,8 @@ class Client:
         self.__refresh_device_activity(device_id)
         from grobro.ha.time_sync_runtime import observe_clock_telemetry
         observe_clock_telemetry(self, device_id)
+        from grobro.ha.nexa_weekday_runtime import initialize_weekdays_on_telemetry
+        initialize_weekdays_on_telemetry(self, device_id, max_slots=MAX_SLOTS)
 
         known_registers = get_known_registers(device_id)
         rules = _register_rules(known_registers)
