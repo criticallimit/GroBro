@@ -82,12 +82,18 @@ def test_slot_mode_select_is_optimistic_but_keeps_hardware_state_topic(family_ke
     assert entity["state_topic"] == f"ha-test/select/grobro/{serial}/slot1_mode/get"
     assert entity["command_topic"] == f"ha-test/select/grobro/{serial}/slot1_mode/set"
     assert entity["options"] == ["Load First", "Battery First", "Smart Mode"]
-    power = components[f"grobro_{serial}_cmd_slot1_power"]
-    assert power["platform"] == "number"
-    assert power["optimistic"] is True
-    assert power["state_topic"] == f"ha-test/number/grobro/{serial}/slot1_power/get"
-    assert power["command_topic"] == f"ha-test/number/grobro/{serial}/slot1_power/set"
+    default_power = components[f"grobro_{serial}_cmd_default_power"]
+    assert default_power["optimistic"] is True
     for slot in range(1, 10):
+        power_key = f"slot{slot}_power"
+        power_uid = f"grobro_{serial}_cmd_{power_key}"
+        power = components[power_uid]
+        assert power["platform"] == "number"
+        assert power["optimistic"] is False
+        assert power["unique_id"] == power_uid
+        assert power["state_topic"] == f"ha-test/number/grobro/{serial}/{power_key}/get"
+        assert power["command_topic"] == f"ha-test/number/grobro/{serial}/{power_key}/set"
+        assert "availability" not in power
         key = f"slot{slot}_enabled"
         uid = f"grobro_{serial}_cmd_{key}"
         enabled = components[uid]

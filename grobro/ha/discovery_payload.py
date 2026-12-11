@@ -78,12 +78,16 @@ def build_discovery_payload(
             # processes it. Subsequent real state_topic updates still apply.
             component["optimistic"] = True
         if (
-            platform == "switch"
-            and entry["name"].startswith("slot")
-            and entry["name"].endswith("_enabled")
+            entry["name"].startswith("slot")
+            and (
+                (platform == "switch" and entry["name"].endswith("_enabled"))
+                or (platform == "number" and entry["name"].endswith("_power"))
+            )
             and (model.is_family(device_id, "noah") or model.is_family(device_id, "nexa"))
         ):
-            # Use confirmed MQTT state so HA displays a normal on/off toggle.
+            # Slot switches need normal toggles. Slot power must expose the
+            # confirmed register value, not an unacknowledged request, because
+            # external HA power regulation uses this state as feedback.
             component["optimistic"] = False
         if platform == "switch" and entry["name"] == "inverter_power" and model.is_family(device_id, "neo"):
             # Inverter off is a valid visible switch state even if NEO has
