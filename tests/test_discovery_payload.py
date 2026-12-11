@@ -73,7 +73,7 @@ def test_slot_mode_select_is_optimistic_but_keeps_hardware_state_topic(family_ke
         serial, family.registers,
         {"identifiers": [serial], "manufacturer": "Growatt"},
         base_topic="ha-test", bridge_topic="ha-test/bridge/availability",
-        effective_max_bat=4, pv_count=4, max_slots=3,
+        effective_max_bat=4, pv_count=4, max_slots=9,
         device_timeout=120, availability_sensor=True,
     )["cmps"]
     entity = components[f"grobro_{serial}_cmd_slot1_mode"]
@@ -87,11 +87,16 @@ def test_slot_mode_select_is_optimistic_but_keeps_hardware_state_topic(family_ke
     assert power["optimistic"] is True
     assert power["state_topic"] == f"ha-test/number/grobro/{serial}/slot1_power/get"
     assert power["command_topic"] == f"ha-test/number/grobro/{serial}/slot1_power/set"
-    enabled = components[f"grobro_{serial}_cmd_slot1_enabled"]
-    assert enabled["platform"] == "switch"
-    assert enabled["optimistic"] is True
-    assert enabled["state_topic"] == f"ha-test/switch/grobro/{serial}/slot1_enabled/get"
-    assert enabled["command_topic"] == f"ha-test/switch/grobro/{serial}/slot1_enabled/set"
+    for slot in range(1, 10):
+        key = f"slot{slot}_enabled"
+        uid = f"grobro_{serial}_cmd_{key}"
+        enabled = components[uid]
+        assert enabled["platform"] == "switch"
+        assert enabled["optimistic"] is False
+        assert enabled["unique_id"] == uid
+        assert enabled["state_topic"] == f"ha-test/switch/grobro/{serial}/{key}/get"
+        assert enabled["command_topic"] == f"ha-test/switch/grobro/{serial}/{key}/set"
+        assert "availability" not in enabled
     time = components[f"grobro_{serial}_cmd_slot1_start_time"]
     assert "optimistic" not in time
 
