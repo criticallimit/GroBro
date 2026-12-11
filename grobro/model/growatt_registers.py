@@ -14,6 +14,7 @@ class GrowattRegisterDataTypes(str, Enum):
     SIGNED_FLOAT = "SIGNED_FLOAT"
     SIGNED_INT = "SIGNED_INT"
     TIME_HHMM = "TIME_HHMM"
+    POWER_FACTOR = "POWER_FACTOR"
 
 
 class GrowattRegisterEnumTypes(str, Enum):
@@ -45,6 +46,7 @@ _INT_DATA_TYPES = frozenset(
 class GrowattRegisterFloatOptions(BaseModel):
     delta: float = 1
     multiplier: float = 1
+    unavailable: Optional[int] = None
 
 
 class GrowattRegisterEnumOptions(BaseModel):
@@ -87,9 +89,16 @@ class GrowattRegisterDataType(BaseModel):
             else:
                 float_options = self.float_options
                 if float_options:
+                    if float_options.unavailable is not None and value == float_options.unavailable:
+                        return None
                     value *= float_options.multiplier
                     value += float_options.delta
             return round(value, 3)
+
+        if data_type == GrowattRegisterDataTypes.POWER_FACTOR:
+            if len(raw) != 2 or value > 20000:
+                return None
+            return round((value - 10000 if value > 10000 else value) / 10000, 4)
 
         if data_type == GrowattRegisterDataTypes.TIME_HHMM:
             hour = (value >> 8) & 0xFF
@@ -164,7 +173,7 @@ class HomeAssistantHoldingRegisterInput(BaseModel):
 
 class HomeAssistantInputRegister(BaseModel):
     device_id: str
-    payload: dict[str, Union[str, float, int]] = Field(default_factory=dict)
+    payload: dict[str, Union[str, float, int, None]] = Field(default_factory=dict)
 
 
 class GroBroInputRegister(BaseModel):

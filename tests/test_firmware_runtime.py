@@ -51,3 +51,18 @@ def test_cached_nexa_firmware_parts_compose_shinephone_version():
         "4.0.1.9",
         names,
     ) == "14.12.14.11.4019"
+
+
+def test_noah_firmware_preserves_leading_zero_in_shinephone_version():
+    names = _firmware_part_names_for_device("0PVPTEST00000001")
+    payload = dict(zip(names, (19, 20, 0), strict=True))
+
+    assert compose_combined_firmware(payload, "4.0.2.6", names) == "19.20.00.4026"
+
+
+def test_nexa_firmware_pads_single_digit_parts_without_truncating():
+    names = _firmware_part_names_for_device("0HVRTEST00000001")
+    payload = dict(zip(names, ("14", "5", "00", "100"), strict=True))
+
+    assert compose_combined_firmware(payload, "4.0.2.6", names) == "14.05.00.100.4026"
+    assert compose_combined_firmware(payload, None, names) == "14.05.00.100"

@@ -80,7 +80,7 @@
     },
     "Ppv": {
       "growatt": {
-        "position": { "register_no": 3002, "offset": 0, "size": 2 },
+        "position": { "register_no": 3001, "offset": 0, "size": 4 },
         "data": {
           "data_type": "FLOAT",
           "float_options": { "delta": 0.0, "multiplier": 0.1 }
@@ -131,7 +131,7 @@
     },
     "Ppv1": {
       "growatt": {
-        "position": { "register_no": 3006, "offset": 0, "size": 2 },
+        "position": { "register_no": 3005, "offset": 0, "size": 4 },
         "data": {
           "data_type": "FLOAT",
           "float_options": { "delta": 0.0, "multiplier": 0.1 }
@@ -182,7 +182,7 @@
     },
     "Ppv2": {
       "growatt": {
-        "position": { "register_no": 3010, "offset": 0, "size": 2 },
+        "position": { "register_no": 3009, "offset": 0, "size": 4 },
         "data": {
           "data_type": "FLOAT",
           "float_options": { "delta": 0.0, "multiplier": 0.1 }
@@ -233,7 +233,7 @@
     },
     "Ppv3": {
       "growatt": {
-        "position": { "register_no": 3014, "offset": 0, "size": 2 },
+        "position": { "register_no": 3013, "offset": 0, "size": 4 },
         "data": {
           "data_type": "FLOAT",
           "float_options": { "delta": 0.0, "multiplier": 0.1 }
@@ -284,7 +284,7 @@
     },
     "Ppv4": {
       "growatt": {
-        "position": { "register_no": 3018, "offset": 0, "size": 2 },
+        "position": { "register_no": 3017, "offset": 0, "size": 4 },
         "data": {
           "data_type": "FLOAT",
           "float_options": { "delta": 0.0, "multiplier": 0.1 }

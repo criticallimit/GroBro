@@ -52,19 +52,35 @@ class GrowattModbusBlock(BaseModel):
 
             start, end = _BLOCK_HEADER.unpack_from(buffer, offset)
             if end < start:
-                LOG.warning("Invalid register block range: %s..%s", start, end)
+                message_type = struct.unpack_from(">H", buffer, 6)[0] if buffer_len >= 8 else None
+                modbus_function = buffer[7] if buffer_len >= 8 else None
+                LOG.warning(
+                    "Invalid register block range %s..%s "
+                    "(message_type=%s function=%s packet_bytes=%s block_offset=%s)",
+                    start, end,
+                    f"0x{message_type:04X}" if message_type is not None else "unknown",
+                    modbus_function if modbus_function is not None else "unknown",
+                    buffer_len, offset,
+                )
                 return None
 
             register_count = end - start + 1
             expected_size = _BLOCK_HEADER.size + register_count * 2
             available = buffer_len - offset
             if available < expected_size:
+                message_type = struct.unpack_from(">H", buffer, 6)[0] if buffer_len >= 8 else None
+                modbus_function = buffer[7] if buffer_len >= 8 else None
                 LOG.warning(
-                    "Truncated register block %s..%s: need %s bytes, got %s",
+                    "Truncated register block %s..%s: need %s bytes, got %s "
+                    "(message_type=%s function=%s packet_bytes=%s block_offset=%s)",
                     start,
                     end,
                     expected_size,
                     available,
+                    f"0x{message_type:04X}" if message_type is not None else "unknown",
+                    modbus_function if modbus_function is not None else "unknown",
+                    buffer_len,
+                    offset,
                 )
                 return None
 
@@ -208,7 +224,7 @@ class GrowattModbusMessage(BaseModel):
         - B - 1 byte modbus device address (seems to be constant 1 in mqtt)
         - B - 1 byte function
         - 30s - 30 byte zero-padded device id
-        - optional GrowattModbusMetadata - only present when function == READ_INPUT_REGISTER
+        - optional GrowattModbusMetadata - present for input registers and metadata-bearing holding-register dumps
         - N register blocks
         - optional 2-byte Growatt trailer/CRC
     """
@@ -280,7 +296,11 @@ class GrowattModbusMessage(BaseModel):
             offset = HEADER_SIZE
 
             metadata = None
-            if function == GrowattModbusFunction.READ_INPUT_REGISTER:
+            if function == GrowattModbusFunction.READ_INPUT_REGISTER or (
+                function == GrowattModbusFunction.READ_HOLDING_REGISTER
+                and buffer_len - offset >= METADATA_SIZE + MIN_BLOCK_SIZE
+                and buffer[offset:offset + 30].rstrip(b"\x00") == device_id_raw.rstrip(b"\x00")
+            ):
                 metadata = GrowattMetadata.parse_grobro(buffer, offset)
                 if metadata is None:
                     LOG.warning("Missing or truncated input-register metadata for %s", device_id)

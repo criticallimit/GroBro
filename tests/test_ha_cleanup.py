@@ -184,6 +184,7 @@ def test_availability_and_online_are_retained(monkeypatch):
 
     client = object.__new__(ha_client_module.Client)
     client._client = FakeMqtt()
+    client._ha_mqtt_connected = True
     client._last_availability = {}
     client._Client__publish_availability("0PVPTEST", True)
 
@@ -203,6 +204,7 @@ def test_repeated_availability_state_is_not_republished(monkeypatch):
 
     client = object.__new__(ha_client_module.Client)
     client._client = FakeMqtt()
+    client._ha_mqtt_connected = True
     client._last_availability = {}
     client._Client__publish_availability("0PVPTEST", True)
     first_count = len(published)
@@ -213,16 +215,22 @@ def test_repeated_availability_state_is_not_republished(monkeypatch):
 
 
 def test_mqtt_reconnect_invalidates_publish_caches():
+    clear_device_inventory()
     install_ha_cleanup_hook()
     client = object.__new__(ha_client_module.Client)
     _initialize_instance_state(client)
     client._client = MagicMock()
+    # Seed actual device inventory as the live telemetry path does.
+    from grobro.ha.device_inventory import observe_device_availability
+    observe_device_availability("0PVPTEST", True)
     client._last_availability = {"0PVPTEST": True}
     client._discovery_signature = {"0PVPTEST": (3, None)}
     client._discovery_payload_cache = {"0PVPTEST": "cached"}
     client._discovery_cache = ["0PVPTEST"]
     client._Client__on_connect(None, None, None, 0, None)
-    assert client._last_availability == {}
+    assert client._last_availability == {"0PVPTEST": False}
+    assert get_device_inventory()[0]["connection_status"] == "offline"
+    client._client.publish.assert_any_call("homeassistant/grobro/0PVPTEST/availability", "offline", retain=True)
     assert client._discovery_signature == {}
     assert client._discovery_payload_cache == {}
     assert client._discovery_cache == []
@@ -250,6 +258,9 @@ def test_time_sync_targets_every_supported_family_but_not_raq_gateway():
         on_config_command=lambda dev, reg, value: calls.append((dev, reg, value)),
     )
 
+    from time import monotonic
+
+    client._device_last_seen = dict.fromkeys(client._config_cache, monotonic())
     count = _sync_supported_clocks(client, datetime(2026, 9, 5, 12, 0, 0))
     assert count == 7
     assert {dev for dev, _, _ in calls} == {
@@ -375,6 +386,7 @@ def test_recovery_marks_known_devices_offline_until_fresh_telemetry():
     _initialize_instance_state(client)
     client._client = FakeMqtt()
     client._config_cache = {"QMNTEST0000001": object()}
+    client._ha_mqtt_connected = True
     client._Client__recover_after_home_assistant_restart(None)
 
     assert (

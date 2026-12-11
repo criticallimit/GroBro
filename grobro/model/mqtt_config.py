@@ -1,6 +1,7 @@
 import logging
 from typing import Optional
 import os
+import ssl
 from pydantic import BaseModel
 
 LOG = logging.getLogger(__name__)
@@ -27,14 +28,38 @@ class MQTTConfig(BaseModel):
     host: str
     port: int
     use_tls: bool = False
+    tls_verify: bool = False
+    tls_ca_file: Optional[str] = None
     username: Optional[str] = None
     password: Optional[str] = None
+
+    def configure_tls(self, client):
+        if self.tls_verify and not self.use_tls:
+            raise ValueError("MQTT TLS verification requires TLS")
+        if self.tls_ca_file and not self.tls_verify:
+            raise ValueError("MQTT CA file requires TLS verification")
+        if self.use_tls:
+            if self.tls_verify:
+                client.tls_set(ca_certs=self.tls_ca_file, cert_reqs=ssl.CERT_REQUIRED)
+                client.tls_insecure_set(False)
+            else:
+                client.tls_set(cert_reqs=ssl.CERT_NONE)
+                client.tls_insecure_set(True)
 
     @staticmethod
     def from_env(prefix: str, defaults: "MQTTConfig") -> "MQTTConfig":
         host = os.getenv(f"{prefix}_MQTT_HOST", defaults.host)
         port = int(os.getenv(f"{prefix}_MQTT_PORT", defaults.port))
         use_tls = os.getenv(f"{prefix}_MQTT_TLS", str(defaults.use_tls)).lower() == "true"
+        verify_raw = os.getenv(f"{prefix}_MQTT_TLS_VERIFY", "false").strip().lower()
+        if verify_raw not in ("true", "false"):
+            raise ValueError(f"{prefix}_MQTT_TLS_VERIFY must be true or false")
+        tls_verify = verify_raw == "true"
+        tls_ca_file = os.getenv(f"{prefix}_MQTT_CA_FILE") or None
+        if tls_verify and not use_tls:
+            raise ValueError(f"{prefix}_MQTT_TLS_VERIFY requires TLS")
+        if tls_ca_file and not tls_verify:
+            raise ValueError(f"{prefix}_MQTT_CA_FILE requires TLS verification")
         username = os.getenv(f"{prefix}_MQTT_USER", defaults.username)
         password = os.getenv(f"{prefix}_MQTT_PASS", defaults.password)
 
@@ -45,6 +70,8 @@ class MQTTConfig(BaseModel):
             host=host,
             port=port,
             use_tls=use_tls,
+            tls_verify=tls_verify,
+            tls_ca_file=tls_ca_file,
             username=username,
             password=password,
         )

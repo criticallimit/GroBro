@@ -7,6 +7,7 @@ from grobro.ha.cleanup import clear_reconnect_caches
 def _client():
     client = object.__new__(ha_client_module.Client)
     client._client = MagicMock()
+    client._ha_mqtt_connected = True
     client._last_availability = {}
     client._discovery_signature = {"dev": (1, None)}
     client._discovery_payload_cache = {"dev": "cached"}

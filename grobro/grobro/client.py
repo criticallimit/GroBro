@@ -28,6 +28,7 @@ from grobro.grobro.builder import (
     scramble,
 )
 from grobro.grobro.cloud_policy import CloudForwardingPolicy
+from grobro.grobro import cloud_status
 from grobro.grobro.diagnostic_io import DiagnosticWriter, diagnostic_scope
 from grobro.grobro.raw_dump import dump_message_jsonl
 from grobro.grobro.register_debug import (
@@ -64,6 +65,11 @@ def _extract_device_id(topic: str) -> str:
     return _DEVICE_ID_RE.sub("", str(topic).rsplit("/", 1)[-1])
 
 
+def _normalize_neo_output_power_limit(value):
+    """NEO reports raw 1 for a fully open (100%) output limit."""
+    return 100 if value == 1 else value
+
+
 def _known_registers_for_device(device_id: str):
     """Compatibility wrapper around the central device-family registry."""
     return model.get_known_registers(device_id)
@@ -81,6 +87,16 @@ def _config_register_name(device_id: str, register_no: int) -> str | None:
         for name, reg in known_registers.config_registers.items():
             if reg.growatt.register_no == register_no:
                 return getattr(getattr(reg, "homeassistant", None), "name", None) or name
+    return None
+
+
+def _config_register_key(device_id: str, register_no: int) -> str | None:
+    """Return the internal config key, not the translated HA display name."""
+    known_registers = _known_registers_for_device(device_id)
+    if known_registers:
+        for name, reg in known_registers.config_registers.items():
+            if reg.growatt.register_no == register_no:
+                return name
     return None
 
 
@@ -199,6 +215,7 @@ class Client:
     on_config: Callable[[str, model.DeviceConfig], None]
     on_input_register: Callable[HomeAssistantInputRegister, None]
     on_holding_register_input: Callable[HomeAssistantHoldingRegisterInput, None]
+    on_derived_config = None
     on_config_read_response = None
     on_config_register_value = None
     on_smart_meter = None
@@ -224,9 +241,7 @@ class Client:
 
         if grobro_mqtt.username:
             self._client.username_pw_set(grobro_mqtt.username, grobro_mqtt.password)
-        if grobro_mqtt.use_tls:
-            self._client.tls_set(cert_reqs=ssl.CERT_NONE)
-            self._client.tls_insecure_set(True)
+        grobro_mqtt.configure_tls(self._client)
         self._client.connect_async(grobro_mqtt.host, grobro_mqtt.port, 60)
         self._client.on_message = self.__on_message
         self._client.on_connect = self.__on_connect
@@ -238,6 +253,7 @@ class Client:
         self._forward_clients: dict[str, mqtt.Client] = {}
         self._forward_lifecycle_lock = threading.RLock()
         self._forward_stopped = False
+        cloud_status.clear()
         self._diagnostic_writer = DiagnosticWriter()
         self._ptq_for_raq: dict[str, str] = {}
         self._gateway_dirty = set()
@@ -253,6 +269,7 @@ class Client:
         self._pending_config_writes: dict[str, deque[int]] = {}
         self._config_ack_tracking_disabled: set[str] = set()
         self._pending_config_lock = threading.Lock()
+        self._config_write_readback_timers: dict[tuple[str, int], threading.Timer] = {}
 
     def start(self):
         LOG.debug("GroBro: Start")
@@ -306,7 +323,11 @@ class Client:
         finally:
             with self._forward_lifecycle_lock:
                 self._forward_clients.clear()
+            cloud_status.clear()
             with self._pending_config_lock:
+                for timer in self._config_write_readback_timers.values():
+                    timer.cancel()
+                self._config_write_readback_timers.clear()
                 self._pending_config_writes.clear()
                 self._config_ack_tracking_disabled.clear()
             self._diagnostic_writer.stop()
@@ -406,6 +427,13 @@ class Client:
                 except (TypeError, IndexError, KeyError):
                     status = None
             accepted = status in (None, 0)
+            if accepted and _config_register_key(device_id, register_no) in {
+                "data_interval", "time_zone",
+            }:
+                # A subset of devices does not send a usable config-write ACK.
+                # Read the actual setting shortly after local MQTT acceptance,
+                # independently of the ACK. Never mirror the requested value.
+                self._schedule_config_write_readback(device_id, register_no)
             return result
         finally:
             if not accepted:
@@ -418,6 +446,130 @@ class Client:
                                 break
                         if not pending:
                             self._pending_config_writes.pop(device_id, None)
+
+    def _schedule_config_write_readback(self, device_id: str, register_no: int) -> None:
+        key = (device_id, register_no)
+
+        def readback():
+            with self._pending_config_lock:
+                if self._forward_stopped or self._config_write_readback_timers.get(key) is not timer:
+                    return
+                self._config_write_readback_timers.pop(key, None)
+            try:
+                result = self.send_config_read_message(device_id, register_no)
+                if not publish_succeeded(result):
+                    LOG.warning("MQTT rejected config readback for %s R%s", _device_label(device_id), register_no)
+            except (OSError, RuntimeError, ValueError):
+                LOG.exception("Could not read back %s R%s after config write", _device_label(device_id), register_no)
+
+        timer = threading.Timer(1.0, readback)
+        timer.daemon = True
+        with self._pending_config_lock:
+            if self._forward_stopped:
+                return
+            previous = self._config_write_readback_timers.get(key)
+            if previous is not None:
+                previous.cancel()
+            self._config_write_readback_timers[key] = timer
+            timer.start()
+
+    @staticmethod
+    def _validated_config_measurement(device_id: str, register_no: int, value):
+        """Validate shared R4/R76 HA values without guessing unit conversions.
+
+        R4 is configured in minutes in HA; do not treat larger numbers as
+        seconds or project them into the number entity. RSSI uses signed dBm.
+        Other registers keep their existing protocol handling.
+        """
+        limits = {4: (0, 60), 76: (-120, -1)}
+        if register_no not in limits:
+            return value
+        try:
+            number = int(str(value).strip())
+        except (TypeError, ValueError):
+            LOG.debug("Ignoring non-numeric config state for %s R%s",
+                      _device_label(device_id), register_no)
+            return None
+        low, high = limits[register_no]
+        if not low <= number <= high:
+            LOG.debug("Ignoring out-of-range config state for %s R%s",
+                      _device_label(device_id), register_no)
+            return None
+        return number
+
+    def _publish_config_state(self, device_id: str, register_no: int, value, *, retain: bool, source: str | None = None) -> None:
+        """Publish one validated config value by the same HA path for any wire format."""
+        checked = self._validated_config_measurement(device_id, register_no, value)
+        if checked is None:
+            return
+        value = checked
+        if callable(self.on_config_register_value):
+            result = self.on_config_register_value(device_id, register_no, value, retain=retain)
+        else:
+            topic = f"{HA_BASE_TOPIC}/config/grobro/{device_id}/{register_no}/get"
+            result = _publish_checked(self._client, topic, value, retain=retain)
+        if not publish_succeeded(result):
+            LOG.warning("MQTT rejected Home Assistant config state for %s R%s",
+                        _device_label(device_id), register_no)
+        elif register_no == 76 and source:
+            # A runtime guard may return None during shutdown; only an explicit
+            # Paho success code proves local MQTT acceptance. A successful
+            # publish still does not prove delivery/processing by HA.
+            status = getattr(result, "rc", None)
+            if status is None and isinstance(result, (tuple, list)) and result:
+                status = result[0]
+            if status == 0:
+                LOG.info("%s -> Better GroBro: Wi-Fi signal %s dBm received via %s; HA MQTT publish accepted",
+                         _device_label(device_id), value, source)
+            else:
+                LOG.info("%s -> Better GroBro: Wi-Fi signal %s dBm received via %s; HA MQTT publish not confirmed",
+                         _device_label(device_id), value, source)
+
+    def _sanitize_tlv_config_measurements(self, device_id: str, config: model.DeviceConfig) -> model.DeviceConfig:
+        """Do not merge invalid TLV measurements into cached device metadata.
+
+        Preserve all other configuration fields and allow partial packets to
+        leave previously received valid measurements untouched.
+        """
+        corrections = {}
+        for register_no, field in ((4, "data_interval"), (76, "wifi_signal")):
+            raw = getattr(config, field, None)
+            if raw is None:
+                continue
+            validated = self._validated_config_measurement(device_id, register_no, raw)
+            if validated is None:
+                corrections[field] = None
+        return config.model_copy(update=corrections) if corrections else config
+
+    def _publish_tlv_config_states(self, device_id: str, config: model.DeviceConfig) -> None:
+        """Mirror safe, exposed TLV telemetry; do not acknowledge pending reads.
+
+        Full configuration packets are asynchronous snapshots and are not necessarily
+        replies to the currently outstanding config-register request.
+        """
+        known = _known_registers_for_device(device_id)
+        if known is None:
+            return
+        for name, attribute in (
+            ("data_interval", "data_interval"),
+            ("wifi_signal_strength", "wifi_signal"),
+        ):
+            definition = known.config_registers.get(name)
+            if definition is None or not definition.homeassistant.publish:
+                continue
+            raw = getattr(config, attribute, None)
+            if raw is None:
+                continue
+            value = self._validated_config_measurement(
+                device_id, definition.growatt.register_no, raw,
+            )
+            if value is None:
+                continue
+            try:
+                self._publish_config_state(device_id, definition.growatt.register_no, value, retain=True, source="device configuration telegram")
+            except Exception as exc:
+                LOG.warning("Could not publish TLV config state for %s R%s (%s)",
+                            _device_label(device_id), definition.growatt.register_no, type(exc).__name__)
 
     def config_reads_ready(self) -> bool:
         """Reads need both a connection and the subscription for their replies."""
@@ -456,7 +608,15 @@ class Client:
         self._connection_failure_logged = False
         LOG.debug("Connected to GroBro MQTT server with result code %s", reason_code)
         self._smart_meter_state_cache.clear()
-        client.subscribe("c/#")
+        # Local rejection means no SUBACK will arrive; keep config reads
+        # disabled and report the problem instead of silently waiting.
+        try:
+            subscribe_result = client.subscribe("c/#")
+        except (OSError, RuntimeError, ValueError) as exc:
+            LOG.error("Could not subscribe to Growatt MQTT c/# (%s); retry on reconnect", type(exc).__name__)
+            return
+        if not publish_succeeded(subscribe_result):
+            LOG.error("Growatt MQTT rejected c/# subscription locally; retry on reconnect")
 
     @diagnostic_scope
     def __on_message(self, client, userdata, msg: MQTTMessage):
@@ -535,12 +695,14 @@ class Client:
             if msg_type_4 in (340, 341, 387) or msg_type == 0x0129:
                 config_offset = parser.find_config_offset(unscrambled)
                 config = parser.parse_config_type(unscrambled, config_offset)
+                config = self._sanitize_tlv_config_measurements(device_id, config)
                 if config and (
                     msg_type_4 in (340, 341, 387)
                     or msg_type == 0x0129
                     or config.serial_number
                 ):
                     self.on_config(device_id, config)
+                    self._publish_tlv_config_states(device_id, config)
                     self._remember_gateway(device_id, config.serial_number)
                     LOG.info(
                         "%s -> Better GroBro: device settings received",
@@ -564,7 +726,8 @@ class Client:
                                 ptq_config.sw_version = config.sw_version
                             if getattr(config, "wifi_signal", None) is not None:
                                 ptq_config.wifi_signal = config.wifi_signal
-                            self.on_config(ptq_serial, ptq_config)
+                            callback = self.on_derived_config or self.on_config
+                            callback(ptq_serial, ptq_config)
                             LOG.info(
                                 "Detected NEO inverter %s behind ShineWeLink %s",
                                 ptq_serial,
@@ -624,8 +787,22 @@ class Client:
                                             cfg["device_id"],
                                             register_no,
                                         )
-                                        break
+                                        value = None
                                 break
+
+                    if value is None:
+                        # A malformed TLV must not hide other entries in the
+                        # same response, particularly R76 Wi-Fi signal.
+                        continue
+
+                    if register_no in (4, 76):
+                        value = self._validated_config_measurement(
+                            cfg["device_id"], register_no, value,
+                        )
+                        if value is None:
+                            # Reject invalid device metadata as well as HA state.
+                            # Continue processing other entries from this packet.
+                            continue
 
                     metadata_field = {
                         "software_version": "sw_version",
@@ -648,7 +825,8 @@ class Client:
                                         serial_number=mapped_neo,
                                         wifi_signal=str(value),
                                     )
-                                    self.on_config(mapped_neo, neo_wifi_config)
+                                    callback = self.on_derived_config or self.on_config
+                                    callback(mapped_neo, neo_wifi_config)
                         except Exception as exc:
                             LOG.warning("Could not update device metadata for %s register %s (%s)", cfg["device_id"], register_no, type(exc).__name__)
 
@@ -658,11 +836,10 @@ class Client:
                     if register_no == 7:
                         value, retain = "", True  # remove a legacy retained secret
                     try:
-                        if callable(self.on_config_register_value):
-                            self.on_config_register_value(cfg["device_id"], register_no, value, retain=retain)
-                        else:
-                            topic = f"{HA_BASE_TOPIC}/config/grobro/{cfg['device_id']}/{register_no}/get"
-                            _publish_checked(self._client, topic, value, retain=retain)
+                        self._publish_config_state(
+                            cfg["device_id"], register_no, value, retain=retain,
+                            source="compound config telegram" if is_compound else "single-register response",
+                        )
                     except Exception as exc:
                         LOG.warning("Could not publish config readback for %s register %s (%s)", cfg["device_id"], register_no, type(exc).__name__)
 
@@ -768,10 +945,65 @@ class Client:
             # Keep 0x0103 out of the generic Modbus path; optional diagnostics
             # consume the already-decoded result directly.
             if noah_msg and noah_msg.get("message_type") == 0x0103:
-                if REGISTER_CAPTURE_ENABLED:
-                    capture_noah_0103(unscrambled, noah_msg)
-                LOG.debug("Handled NOAH/NEO 0x0103 message for %s", device_id)
-                return
+                # NOAH embeds a full serial at offset 38. Captured NEO 0x0103
+                # packets instead embed a zero-padded *suffix* of their own
+                # header/topic serial (e.g. the last ten characters). Without
+                # recognizing the suffix the generic parser reads ASCII serial
+                # bytes as an impossible Modbus block range.
+                embedded_id = noah_msg.get("device_id", "")
+                header_id = unscrambled[8:38].rstrip(b"\x00").decode(
+                    "ascii", errors="ignore"
+                )
+                neo_embedded_suffix = (
+                    device_id.startswith("QMN")
+                    and header_id == device_id
+                    and isinstance(embedded_id, str)
+                    and 8 <= len(embedded_id) < len(device_id)
+                    and device_id.endswith(embedded_id)
+                )
+                if model.is_known_device(embedded_id) or neo_embedded_suffix:
+                    if REGISTER_CAPTURE_ENABLED:
+                        capture_noah_0103(unscrambled, noah_msg)
+                    LOG.debug("Handled NOAH/NEO 0x0103 message for %s", device_id)
+                    # Full matching metadata identifies the verified addressed dump.
+                    # Keep unknown/suffix-only legacy packets diagnostic-only.
+                    if not (header_id == device_id and embedded_id == device_id
+                            and unscrambled[38:68].rstrip(b"\x00") == unscrambled[8:38].rstrip(b"\x00")):
+                        return
+
+            # NEO function-6 write acknowledgements use register/status/value
+            # rather than a standard register-block response. Only confirmed
+            # (status=0) values may update the Home Assistant state.
+            if (
+                device_id.startswith("QMN")
+                and len(unscrambled) >= 8
+                and unscrambled[7] == GrowattModbusFunction.PRESET_SINGLE_REGISTER
+            ):
+                write_message = GrowattModbusMessage.parse_grobro(unscrambled)
+                if (
+                    write_message is not None
+                    and write_message.function == GrowattModbusFunction.PRESET_SINGLE_REGISTER
+                    and write_message.write_ack is not None
+                ):
+                    ack = write_message.write_ack
+                    if ack.status == 0:
+                        registers = _known_registers_for_device(device_id)
+                        if registers:
+                            for name, register in registers.holding_registers.items():
+                                if register.growatt is None or register.growatt.position.register_no != ack.register_no:
+                                    continue
+                                value = register.growatt.data.parse(ack.value.to_bytes(2, "big"))
+                                if name == "output_power_limit":
+                                    value = _normalize_neo_output_power_limit(value)
+                                if value is not None:
+                                    if register.homeassistant.type == "switch":
+                                        value = "ON" if value == 1 else "OFF"
+                                    self.on_holding_register_input(HomeAssistantHoldingRegisterInput(
+                                        device_id=device_id,
+                                        payload=[HomeAssistantHoldingRegisterValue(name=name, value=value, register=register.homeassistant)],
+                                    ))
+                                break
+                    return
 
             # Generic modbus message
             modbus_message = GrowattModbusMessage.parse_grobro(unscrambled)
@@ -790,17 +1022,31 @@ class Client:
                     )
                     return
 
-                if modbus_message.function == GrowattModbusFunction.READ_SINGLE_REGISTER:
+                if modbus_message.function in (
+                    GrowattModbusFunction.READ_SINGLE_REGISTER,
+                    GrowattModbusFunction.READ_HOLDING_REGISTER,
+                ):
                     state = HomeAssistantHoldingRegisterInput(device_id=modbus_device_id)
                     for name, register in known_registers.holding_registers.items():
                         if register.growatt is None:
                             continue
                         data_raw = modbus_message.get_data(register.growatt.position)
+                        if data_raw is None:
+                            continue
                         value = register.growatt.data.parse(data_raw)
+                        if modbus_device_id.startswith("QMN") and name == "output_power_limit":
+                            value = _normalize_neo_output_power_limit(value)
                         if value is None:
                             continue
                         if register.homeassistant.type == "switch":
                             value = "ON" if value == 1 else "OFF"
+                        if register.homeassistant.type == "select":
+                            LOG.info(
+                                "SELECT TRACE device_response %s/%s register=%s function=%s reported=%r",
+                                _device_label(modbus_device_id), name,
+                                register.growatt.position.register_no,
+                                modbus_message.function, value,
+                            )
                         state.payload.append(
                             HomeAssistantHoldingRegisterValue(
                                 name=name,
@@ -818,6 +1064,18 @@ class Client:
                         data_raw = modbus_message.get_data(register.growatt.position)
                         value = register.growatt.data.parse(data_raw)
                         if value is None:
+                            # A received explicit unavailable marker is different
+                            # from a missing register. Publish null so HA clears
+                            # the previous measurement instead of retaining it.
+                            options = register.growatt.data.float_options
+                            if (
+                                options is not None
+                                and options.unavailable is not None
+                                and data_raw is not None
+                                and len(data_raw) == register.growatt.position.size
+                                and int.from_bytes(data_raw, "big") == options.unavailable
+                            ):
+                                state.payload[name] = None
                             continue
                         # Workaround for broken NEO night messages with impossible PV power.
                         if (
@@ -879,6 +1137,7 @@ class Client:
                 )
                 return
 
+            cloud_status.received()
             # Cloud configuration filtering belongs in the Cloud -> device path.
             cloud_msg_type = struct.unpack_from(">H", unscrambled, 6)[0]
 
@@ -926,7 +1185,31 @@ class Client:
         # Better GroBro does not keep a backlog or replay failed packets.
         client = self.__connect_to_growatt_server(client_id)
         if client is not None:
-            client.publish(topic, payload=payload, qos=qos, retain=retain)
+            result = client.publish(topic, payload=payload, qos=qos, retain=retain)
+            rc = getattr(result, "rc", None)
+            if rc is None:
+                try:
+                    rc = result[0]
+                except (TypeError, IndexError, KeyError):
+                    rc = None
+            if rc == mqtt.MQTT_ERR_SUCCESS:
+                cloud_status.sent()
+            # Keep diagnostics outside the forwarding decision and never retry a packet here.
+            if NOAH_TRAFFIC_CAPTURE_ENABLED and model.uses_noah_protocol(client_id):
+                try:
+                    capture_noah_mqtt_traffic(
+                        device_id=client_id,
+                        direction="grobro_to_cloud",
+                        topic=topic,
+                        payload=payload,
+                        decoded=parser.unscramble(payload),
+                        qos=qos,
+                        retain=retain,
+                        publish_rc=int(rc) if isinstance(rc, int) else None,
+                        publish_mid=getattr(result, "mid", None),
+                    )
+                except Exception:
+                    LOG.debug("Cloud outbound diagnostic capture failed", exc_info=True)
 
     # Setup Growatt MQTT broker using Robert Zaage's synchronous sequence.
     def __connect_to_growatt_server(self, client_id):
@@ -943,6 +1226,19 @@ class Client:
                 client.tls_set(cert_reqs=ssl.CERT_NONE)
                 client.tls_insecure_set(True)
                 client.on_message = self.__on_message_forward_client
+
+                def on_cloud_connect(_client, _userdata, _flags, reason_code, _properties):
+                    if not getattr(reason_code, "is_failure", reason_code != 0):
+                        cloud_status.connected(client_id)
+                    else:
+                        cloud_status.disconnected(client_id)
+
+                def on_cloud_disconnect(_client, _userdata, _flags, _reason_code, _properties):
+                    cloud_status.disconnected(client_id)
+
+                client.on_connect = on_cloud_connect
+                client.on_disconnect = on_cloud_disconnect
+                cloud_status.connecting(client_id)
                 try:
                     client.connect(
                         self._forward_mqtt_config.host,
@@ -954,6 +1250,7 @@ class Client:
                     if isinstance(started, int) and started != mqtt.MQTT_ERR_SUCCESS:
                         raise RuntimeError(f"Cloud MQTT loop could not start: {started}")
                 except Exception:
+                    cloud_status.disconnected(client_id)
                     try:
                         client.disconnect()
                     except Exception:

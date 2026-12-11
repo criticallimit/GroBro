@@ -48,7 +48,11 @@ def _register_rules(known_registers):
             and getattr(ha_reg, "unit_of_measurement", None) == "W"
         ):
             whole_watt_power.add(name)
-        if name.startswith("bat") and name.endswith("_temp"):
+        if (name.startswith("bat") and name.endswith("_temp")) or name in (
+            "pv1_temp", "pv2_temp", "system_temp",
+            "battery1Temp", "battery2Temp", "battery3Temp", "battery4Temp",
+        ):
+            # A raw zero in Kelvin decodes to -273.1 °C (not real telemetry).
             invalid_battery_temps.add(name)
         if name.startswith("bat") and "_ser_part_" in name:
             has_battery_serial_parts = True
@@ -156,6 +160,19 @@ def _should_publish_state(client, device_id: str, payload_json: str, *, commit: 
     if commit:
         cache[device_id] = payload_json
     return True
+
+
+def clear_device_publish_cache(client, device_id: str) -> None:
+    """Republish the first live measurement after this device was offline."""
+    for cache_name in ("_state_publish_cache", "_last_state_payload", "_smart_meter_state_cache"):
+        cache = getattr(client, cache_name, None)
+        if cache is not None:
+            cache.pop(device_id, None)
+    holding = getattr(client, "_last_holding_state", None)
+    if holding is not None:
+        for key in tuple(holding):
+            if key[0] == device_id:
+                holding.pop(key, None)
 
 
 def _clear_state_publish_cache(client) -> None:

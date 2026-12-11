@@ -405,6 +405,7 @@ def _stabilize_battery_payload_locked(
     *,
     use_stable_auto: bool = True,
     prepared: tuple[dict[int, str], dict] | None = None,
+    strict_reserved_slots: bool = False,
 ) -> tuple[dict, int]:
     """Return payload remapped to stable logical battery slots.
 
@@ -441,6 +442,12 @@ def _stabilize_battery_payload_locked(
 
     mapping = all_positions.setdefault(device_id, {})
     changed = False
+    if strict_reserved_slots and getattr(client, "_battery_positions_read_failed", False):
+        # Only explicit manual mappings are trustworthy until storage recovers.
+        current_serials = {slot: serial for slot, serial in current_serials.items()
+                           if serial in manual_assignments.values()}
+        payload = {key: value for key, value in payload.items()
+                   if _logical_slot_from_key(key) is None or _logical_slot_from_key(key) in current_serials}
 
     if use_stable_auto:
         # Existing serial assignments reserve their logical slots even while the
@@ -522,6 +529,9 @@ def _stabilize_battery_payload_locked(
             logical_slot = None
 
         if logical_slot is None:
+            # In strict NEXA mode a new serial cannot inherit the history of
+            # an absent pack. Explicit manual assignment remains possible.
+            protected_slots = set(mapping.values()) if strict_reserved_slots and use_stable_auto else set()
             candidates = (
                 [physical_slot]
                 if physical_slot in _TRACKED_SLOTS
@@ -533,6 +543,7 @@ def _stabilize_battery_payload_locked(
                     for slot in candidates
                     if slot not in reserved_manual_slots
                     and slot not in used_slots
+                    and slot not in protected_slots
                 ),
                 None,
             )
@@ -610,6 +621,60 @@ def stabilize_battery_payload(
             payload,
             use_stable_auto=use_stable_auto,
         )
+
+
+def prepare_nexa_battery_payload(client, device_id: str, payload: dict, *, use_stable_auto: bool) -> tuple[dict, int, bool]:
+    """Reuse stable slot mapping, but reject ambiguous NEXA transition frames.
+
+    Pack 1 is the NEXA master. Expansion packs use full 16-byte serials.
+    Issue #257 documents one frame with new measurements and old serials
+    whenever the physical count changes.
+    """
+    with _PERSISTENCE_LOCK:
+        assignments = _manual_positions(client).get(device_id, {})
+        strict = use_stable_auto or any(value != AUTO_ASSIGNMENT for value in assignments.values())
+        count = payload.get("batteryPackageQuantity")
+        valid_count = (
+            isinstance(count, (int, float)) and not isinstance(count, bool)
+            and 1 <= count <= 4 and float(count).is_integer()
+        )
+        serials = {}
+        if valid_count:
+            for slot in range(2, int(count) + 1):
+                serial = _clean_serial_part(payload.get(f"battery{slot}Serial"))
+                if _is_plausible_serial(serial) and any(ch != "0" for ch in serial):
+                    serials[slot] = serial
+        master = _clean_serial_part(payload.get("battery1Serial"))
+        complete = (
+            valid_count and len(serials) == int(count) - 1
+            and len(set(serials.values())) == len(serials)
+            and master not in serials.values()
+        )
+        counts = getattr(client, "_nexa_previous_pack_count", None)
+        if counts is None:
+            counts = client._nexa_previous_pack_count = {}
+        previous = counts.get(device_id)
+        if valid_count:
+            counts[device_id] = int(count)
+        transitional = valid_count and previous is not None and previous != int(count)
+        if complete and not transitional:
+            _record_detected_serials(client, device_id, serials)
+        if not strict:
+            return payload, 1, False
+
+        # Do not let an unidentified or empty physical slot publish values
+        # under an unrelated persistent logical slot.
+        filtered = {key: value for key, value in payload.items()
+                    if _logical_slot_from_key(key) is None}
+        if not complete or transitional:
+            return filtered, 1, True
+        filtered.update({key: value for key, value in payload.items()
+                         if _logical_slot_from_key(key) in serials})
+        mapped, highest = _stabilize_battery_payload_locked(
+            client, device_id, filtered, use_stable_auto=use_stable_auto,
+            prepared=(serials, assignments), strict_reserved_slots=True,
+        )
+        return mapped, highest, True
 
 
 def prepare_battery_payload(client, device_id: str, payload: dict, *, use_stable_auto: bool) -> tuple[dict, int]:

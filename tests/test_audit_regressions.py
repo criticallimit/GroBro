@@ -52,7 +52,7 @@ def test_neo_accepted_switch_fallback_survives_readback_failure(clients, failure
         target._Client__on_message(target._client, None, message(
             f"homeassistant/switch/grobro/{DEVICE}/inverter_power/set", b"ON"
         ))
-        assert target.on_command.call_count == 2
+        assert target.on_command.call_count == (2 if expected else 1)
         if expected:
             publish.assert_called_once_with(target, DEVICE, "ON")
         else:
@@ -156,6 +156,7 @@ def test_real_readback_corrects_optimistic_state_and_rejected_write(clients):
 @pytest.mark.parametrize("kind", ["telemetry", "holding", "availability", "smart_meter", "discovery"])
 def test_failed_publish_is_retried_for_identical_data(clients, kind):
     target, _ = clients
+    target._ha_mqtt_connected = True
     actions = {
         "telemetry": lambda: target.publish_input_register(HomeAssistantInputRegister(device_id=DEVICE, payload={"Ppv": 100})),
         "holding": lambda: target.publish_holding_register_input(holding("ON")),
@@ -366,6 +367,11 @@ def test_cancelled_config_timer_cannot_affect_restarted_read_all(clients, stage)
         assert list(target._config_read_queues[DEVICE]) == queued
         timers = target._read_all_start_timers if stage == "kickoff" else target._config_read_timers
         assert timers[DEVICE] is current
+        # Keep the device active: this test verifies stale timer isolation,
+        # independently of the offline-device cancellation policy.
+        from time import monotonic
+
+        target._device_last_seen[DEVICE] = monotonic()
         current.function(*current.args, **current.kwargs)
         assert target.on_config_read.call_count == sent + 1
 
