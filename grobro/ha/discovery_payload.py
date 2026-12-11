@@ -77,6 +77,14 @@ def build_discovery_payload(
             # Keep the user's chosen setting visible while the device
             # processes it. Subsequent real state_topic updates still apply.
             component["optimistic"] = True
+        if (
+            platform == "switch"
+            and entry["name"].startswith("slot")
+            and entry["name"].endswith("_enabled")
+            and (model.is_family(device_id, "noah") or model.is_family(device_id, "nexa"))
+        ):
+            # Use confirmed MQTT state so HA displays a normal on/off toggle.
+            component["optimistic"] = False
         if platform == "switch" and entry["name"] == "inverter_power" and model.is_family(device_id, "neo"):
             # Inverter off is a valid visible switch state even if NEO has
             # stopped reporting. Other entities still follow device availability.
