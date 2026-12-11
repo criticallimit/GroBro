@@ -1,3 +1,3 @@
-# Better GroBro 3.4.6
+# Better GroBro 3.4.7
 
 - small bugfixes
