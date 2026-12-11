@@ -6,7 +6,6 @@ registers while the datalogger firmware is already available as
 for example::
 
     NOAH: 19.19.14 + 4.0.1.9 -> 19.19.14.4019
-    NOAH: 19.20.0 + 4.0.2.6 -> 19.20.00.4026 (two-digit firmware parts)
     NEXA: 14.12.14.11 + 4.0.1.9 -> 14.12.14.11.4019
 
 This runtime layer keeps the existing Home Assistant ``Firmware Version``
@@ -94,7 +93,7 @@ def compose_combined_firmware(
         value = payload.get(name)
         if value is None or str(value).strip() == "":
             return None
-        base_parts.append(str(value).strip().zfill(2))
+        base_parts.append(str(value).strip())
 
     base_version = ".".join(base_parts)
     suffix = _compact_datalogger_version(datalogger_version)

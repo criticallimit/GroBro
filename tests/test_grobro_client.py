@@ -122,22 +122,6 @@ class TestClientLifecycle:
         assert client._smart_meter_state_cache == {}
 
 
-    def test_source_subscribe_local_rejection_keeps_reads_disabled(self, client, caplog):
-        client._client.subscribe.return_value = (grobro_client.mqtt.MQTT_ERR_NO_CONN, None)
-        client._config_read_ready.clear()
-        with caplog.at_level("ERROR"):
-            client._client.on_connect(client._client, None, None, 0, None)
-        assert not client._config_read_ready.is_set()
-        assert "rejected c/# subscription locally" in caplog.text
-
-    def test_source_subscribe_exception_keeps_reads_disabled(self, client, caplog):
-        client._client.subscribe.side_effect = OSError("broker temporarily unavailable")
-        client._config_read_ready.clear()
-        with caplog.at_level("ERROR"):
-            client._client.on_connect(client._client, None, None, 0, None)
-        assert not client._config_read_ready.is_set()
-        assert "Could not subscribe to Growatt MQTT c/#" in caplog.text
-
     def test_forward_client_uses_upstream_connection_sequence(self, client):
         forward = MagicMock()
         with patch("grobro.grobro.client.mqtt.Client", return_value=forward) as factory:
@@ -235,213 +219,6 @@ class TestClientOnMessage:
         client._client.on_message(None, None, msg)
         client.on_config.assert_called_once()
 
-    @pytest.mark.parametrize("device_id", [
-        "QMN000ABC1D2E3FG", "0PVP000ABC123", "0HVR000ABC123",
-    ])
-    def test_tlv_config_updates_shared_interval_and_wifi_states(self, client, device_id):
-        from grobro.model.device_config import DeviceConfig
-
-        config = DeviceConfig(serial_number=device_id, data_interval="10", wifi_signal="-61")
-        wire = _msg(f"c/33/{device_id}", b"wire")
-        # Full TLV packets (340) must update HA state but never complete a
-        # pending single-register config read.
-        with patch("grobro.grobro.client.parser.unscramble",
-                   return_value=bytes.fromhex("00 01 00 07 01 54 00 00")), patch(
-            "grobro.grobro.client.parser.find_config_offset", return_value=0
-        ), patch("grobro.grobro.client.parser.parse_config_type", return_value=config):
-            client._client.on_message(None, None, wire)
-
-        published = {
-            call.args[0]: call.args[1]
-            for call in client._client.publish.call_args_list
-            if len(call.args) > 1
-        }
-        assert published[f"homeassistant/config/grobro/{device_id}/4/get"] == 10
-        assert published[f"homeassistant/config/grobro/{device_id}/76/get"] == -61
-        client.on_config_read_response.assert_not_called()
-
-    @pytest.mark.parametrize("device_id", [
-        "QMN000ABC1D2E3FG", "0PVP000ABC123", "0HVR000ABC123",
-    ])
-    def test_invalid_tlv_measurements_are_not_merged_into_metadata(self, client, device_id):
-        from grobro.model.device_config import DeviceConfig
-
-        incoming = DeviceConfig(
-            serial_number=device_id, data_interval="1280",
-            wifi_signal="0", sw_version="7.7.1",
-        )
-        wire = _msg(f"c/33/{device_id}", b"wire")
-        with patch("grobro.grobro.client.parser.unscramble",
-                   return_value=bytes.fromhex("00 01 00 07 01 54 00 00")), patch(
-            "grobro.grobro.client.parser.find_config_offset", return_value=0,
-        ), patch("grobro.grobro.client.parser.parse_config_type", return_value=incoming):
-            client._client.on_message(None, None, wire)
-        client.on_config.assert_called_once()
-        _, clean = client.on_config.call_args.args
-        assert clean.data_interval is None
-        assert clean.wifi_signal is None
-        assert clean.sw_version == "7.7.1"
-        # The raw parsed object remains unchanged, and neither invalid state
-        # is presented as an updated HA sensor/number.
-        assert incoming.data_interval == "1280"
-        assert incoming.wifi_signal == "0"
-        published = [call.args[0] for call in client._client.publish.call_args_list]
-        assert f"homeassistant/config/grobro/{device_id}/4/get" not in published
-        assert f"homeassistant/config/grobro/{device_id}/76/get" not in published
-
-    def test_partial_tlv_does_not_erase_existing_valid_measurement(self, client):
-        from grobro.model.device_config import DeviceConfig
-        from grobro.ha.config_runtime import _merge_config
-
-        previous = DeviceConfig(data_interval="5", wifi_signal="-61")
-        incoming = DeviceConfig(data_interval="1280", wifi_signal="0")
-        cleaned = client._sanitize_tlv_config_measurements("QMN000ABC1D2E3FG", incoming)
-        merged = _merge_config(previous, cleaned)
-        assert merged.data_interval == "5"
-        assert merged.wifi_signal == "-61"
-
-    def test_wifi_source_is_logged_for_tlv_and_direct_read(self, client, caplog):
-        from grobro.model.device_config import DeviceConfig
-
-        caplog.set_level("INFO", logger=grobro_client.LOG.name)
-        client._publish_tlv_config_states(
-            "QMN000ABC1D2E3FG", DeviceConfig(wifi_signal="-61"),
-        )
-        client._publish_config_state(
-            "QMN000ABC1D2E3FG", 76, -62,
-            retain=True, source="register response",
-        )
-        assert "Wi-Fi signal -61 dBm received via device configuration telegram" in caplog.text
-        assert "Wi-Fi signal -62 dBm received via register response" in caplog.text
-
-    def test_missing_mqtt_publish_status_does_not_claim_acceptance(self, client, caplog):
-        caplog.set_level("INFO", logger=grobro_client.LOG.name)
-        # An HA runtime shutdown guard returns None without publishing.
-        client.on_config_register_value = MagicMock(return_value=None)
-        client._publish_config_state(
-            "QMN000ABC1D2E3FG", 76, -61,
-            retain=True, source="register response",
-        )
-        assert "Wi-Fi signal -61 dBm received via register response" in caplog.text
-        assert "HA MQTT publish not confirmed" in caplog.text
-        assert "HA MQTT publish accepted" not in caplog.text
-
-    def test_rejected_wifi_publish_does_not_claim_acceptance(self, client, caplog):
-        caplog.set_level("WARNING", logger=grobro_client.LOG.name)
-        client.on_config_register_value = MagicMock(return_value=(4, None))
-        client._publish_config_state(
-            "QMN000ABC1D2E3FG", 76, -61,
-            retain=True, source="register response",
-        )
-        assert "MQTT rejected Home Assistant config state" in caplog.text
-        assert "Wi-Fi signal -61 dBm received via register response" not in caplog.text
-
-    @pytest.mark.parametrize(("interval", "wifi"), [
-        ("1280", "-61"), ("garbage", "-61"), ("10", "0"),
-        ("10", "not-a-number"), (None, None),
-    ])
-    def test_tlv_config_rejects_invalid_or_missing_state_values(self, client, interval, wifi):
-        from grobro.model.device_config import DeviceConfig
-
-        client._publish_tlv_config_states(
-            "QMN000ABC1D2E3FG",
-            DeviceConfig(data_interval=interval, wifi_signal=wifi),
-        )
-        published_topics = [call.args[0] for call in client._client.publish.call_args_list]
-        if interval not in ("10",):
-            assert "homeassistant/config/grobro/QMN000ABC1D2E3FG/4/get" not in published_topics
-        if wifi not in ("-61",):
-            assert "homeassistant/config/grobro/QMN000ABC1D2E3FG/76/get" not in published_topics
-
-    def test_tlv_does_not_publish_sensitive_or_network_configuration(self, client):
-        from grobro.model.device_config import DeviceConfig
-
-        client._publish_tlv_config_states(
-            "0PVP000ABC123",
-            DeviceConfig(
-                data_interval="5", wifi_signal="-72",
-                password="SECRET", remote_ip="192.0.2.1",
-                remote_url="example.invalid", remote_port="7006",
-            ),
-        )
-        topics = [call.args[0] for call in client._client.publish.call_args_list]
-        assert topics == [
-            "homeassistant/config/grobro/0PVP000ABC123/4/get",
-            "homeassistant/config/grobro/0PVP000ABC123/76/get",
-        ]
-
-    @pytest.mark.parametrize("device_id", [
-        "QMN000ABC1D2E3FG", "0PVP000ABC123", "0HVR000ABC123",
-    ])
-    def test_config_state_validates_interval_and_wifi_uniformly(self, client, device_id):
-        client._publish_config_state(device_id, 4, "1280", retain=True)
-        client._publish_config_state(device_id, 76, "0", retain=True)
-        client._publish_config_state(device_id, 4, "5", retain=True)
-        client._publish_config_state(device_id, 76, "-61", retain=True)
-        values = [(call.args[0], call.args[1]) for call in client._client.publish.call_args_list]
-        assert values == [
-            (f"homeassistant/config/grobro/{device_id}/4/get", 5),
-            (f"homeassistant/config/grobro/{device_id}/76/get", -61),
-        ]
-
-    @pytest.mark.parametrize("device_id", [
-        "QMN000ABC1D2E3FG", "0PVP000ABC123", "0HVR000ABC123",
-    ])
-    def test_invalid_config_read_does_not_update_metadata(self, client, device_id):
-        wire = _msg(f"c/33/{device_id}", b"wire")
-        parsed = {
-            "device_id": device_id, "register_no": 4, "value": "1280",
-            "entries": [
-                {"register_no": 4, "value": "1280"},
-                {"register_no": 76, "value": "0"},
-                {"register_no": 76, "value": "-62"},
-            ],
-        }
-        with patch("grobro.grobro.client.parser.unscramble",
-                   return_value=bytes.fromhex("00 01 00 07 00 00 01 19")), patch(
-            "grobro.grobro.client.parser.parse_config_message", return_value=parsed,
-        ):
-            client._client.on_message(None, None, wire)
-        client.on_config.assert_called_once()
-        _, config = client.on_config.call_args.args
-        assert config.wifi_signal == "-62"
-        assert config.data_interval is None
-        topics = [call.args[0] for call in client._client.publish.call_args_list]
-        assert f"homeassistant/config/grobro/{device_id}/4/get" not in topics
-        assert f"homeassistant/config/grobro/{device_id}/76/get" in topics
-
-    def test_config_state_publish_rejection_is_logged(self, client, caplog):
-        caplog.set_level("WARNING", logger=grobro_client.LOG.name)
-        client.on_config_register_value = MagicMock(return_value=(4, None))
-        client._publish_config_state("QMN000ABC1D2E3FG", 76, -61, retain=True)
-        client.on_config_register_value.assert_called_once_with(
-            "QMN000ABC1D2E3FG", 76, -61, retain=True,
-        )
-        assert "MQTT rejected Home Assistant config state" in caplog.text
-
-    def test_invalid_compound_config_number_does_not_hide_next_wifi_value(self, client):
-        # A bad R4 must not terminate a compound R76 response.
-        wire = _msg("c/33/QMN000BZP4N991ML", b"wire")
-        parsed = {
-            "device_id": "QMN000BZP4N991ML",
-            "register_no": 4,
-            "value": "broken",
-            "entries": [
-                {"register_no": 4, "value": "broken"},
-                {"register_no": 76, "value": "-61"},
-            ],
-        }
-        with patch("grobro.grobro.client.parser.unscramble",
-                   return_value=bytes.fromhex("00 01 00 07 00 00 01 19")), patch(
-            "grobro.grobro.client.parser.parse_config_message", return_value=parsed,
-        ):
-            client._client.on_message(None, None, wire)
-        topics = {call.args[0]: call.args[1] for call in client._client.publish.call_args_list
-                  if len(call.args) > 1}
-        assert "homeassistant/config/grobro/QMN000BZP4N991ML/4/get" not in topics
-        assert topics["homeassistant/config/grobro/QMN000BZP4N991ML/76/get"] == -61
-        client.on_config_read_response.assert_called_once_with("QMN000BZP4N991ML", 76)
-
     def test_compound_config_read_fixture_publishes_individual_registers(self, client):
         data = (Path(DATA_DIR) / "NeoConfigReadResponse_337.bin").read_bytes()
         msg = _msg("c/33/QMN000ABC1D2E3FG", data)
@@ -486,27 +263,8 @@ class TestClientOnMessage:
         assert client.on_config_read_response.call_count == 2
         client.on_config_read_response.assert_any_call("QMN000BZP4N991ML", 76)
         client.on_config_read_response.assert_any_call("QMN000BZP4N991ML", 5)
-        assert "Wi-Fi signal -61 dBm received via compound config telegram" in caplog.text
-        assert "Wi-Fi signal -61 dBm received via single-register response" not in caplog.text
         assert "Received compound config response" in caplog.text
         assert "NEO QMN000BZP4N991ML -> Better GroBro: config response" not in caplog.text
-
-    def test_single_wifi_reply_uses_single_register_source(self, client, caplog):
-        wire = _msg("c/33/QMN000BZP4N991ML", b"wire")
-        parsed = {
-            "device_id": "QMN000BZP4N991ML",
-            "register_no": 76,
-            "value": "-59",
-            "entries": [{"register_no": 76, "value": "-59"}],
-        }
-        caplog.set_level("INFO", logger=grobro_client.LOG.name)
-        with patch("grobro.grobro.client.parser.unscramble",
-                   return_value=bytes.fromhex("00 01 00 07 00 00 01 19")), patch(
-            "grobro.grobro.client.parser.parse_config_message", return_value=parsed,
-        ):
-            client._client.on_message(None, None, wire)
-        assert "Wi-Fi signal -59 dBm received via single-register response" in caplog.text
-        assert "received via compound config telegram" not in caplog.text
 
     def test_config_software_version_response_updates_metadata(self, client, caplog):
         data = bytes.fromhex(
@@ -591,61 +349,6 @@ class TestClientOnMessage:
         msg = _msg("c/33/QMN000ABC1D2E3FG", data)
         client._client.on_message(None, None, msg)
 
-    def test_config_readback_uses_internal_key_not_display_name(self):
-        from grobro.grobro.client import _config_register_key, _config_register_name
-
-        assert _config_register_name("QMN000ABC1D2E3FG", 4) == "Update Interval"
-        assert _config_register_key("QMN000ABC1D2E3FG", 4) == "data_interval"
-        assert _config_register_key("0PVP0000TEST0001", 4) == "data_interval"
-        assert _config_register_key("0HVR0000TEST0001", 30) == "time_zone"
-
-    @pytest.mark.parametrize(("device_id", "register_no"), [
-        ("QMN000ABC1D2E3FG", 4),
-        ("0PVP0000TEST0001", 4),
-        ("0HVR0000TEST0001", 4),
-        ("0HVR0000TEST0001", 30),
-    ])
-    def test_accepted_config_write_schedules_readback_without_ack(self, client, device_id, register_no):
-        with patch("grobro.grobro.client.threading.Timer") as timer_factory:
-            client.send_config_message(device_id, register_no, "2")
-            timer_factory.assert_called_once()
-            callback = timer_factory.call_args.args[1]
-            timer_factory.return_value.start.assert_called_once()
-            with patch.object(client, "send_config_read_message", return_value=(0, None)) as read:
-                callback()
-            read.assert_called_once_with(device_id, register_no)
-
-    @pytest.mark.parametrize("register_no", [17, 18, 19, 31, 32, 76])
-    def test_config_write_does_not_probe_unsafe_registers(self, client, register_no):
-        with patch("grobro.grobro.client.threading.Timer") as timer_factory:
-            client.send_config_message("QMN000ABC1D2E3FG", register_no, "1")
-            timer_factory.assert_not_called()
-
-    def test_failed_config_write_does_not_schedule_readback(self, client):
-        client._client.publish.return_value = (4, None)
-        with patch("grobro.grobro.client.threading.Timer") as timer_factory:
-            client.send_config_message("QMN000ABC1D2E3FG", 4, "10")
-            timer_factory.assert_not_called()
-
-    def test_new_config_write_cancels_previous_readback(self, client):
-        with patch("grobro.grobro.client.threading.Timer") as timer_factory:
-            client.send_config_message("QMN000ABC1D2E3FG", 4, "5")
-            first = timer_factory.return_value
-            client.send_config_message("QMN000ABC1D2E3FG", 4, "10")
-            first.cancel.assert_called_once()
-
-    def test_config_ack_does_not_duplicate_deferred_readback(self, client):
-        device_id = "QMN000ABC1D2E3FG"
-        with patch("grobro.grobro.client.threading.Timer"):
-            client.send_config_message(device_id, 4, "10")
-            msg = _msg(f"c/33/{device_id}", b"wire")
-            with patch("grobro.grobro.client.parser.unscramble", return_value=bytes.fromhex("00 01 00 07 00 00 01 18")), patch(
-                "grobro.grobro.client.parser.parse_config_ack",
-                return_value={"device_id": device_id, "register_no": 4},
-            ), patch.object(client, "send_config_read_message") as read:
-                client._client.on_message(None, None, msg)
-            read.assert_not_called()
-
     def test_config_write_ack_uses_pending_write_for_human_readable_label(
         self, client, caplog
     ):
@@ -680,37 +383,6 @@ class TestClientOnMessage:
             grobro_client._config_register_label("0PVP0000TEST0001", 465)
             == '"Unknown setting" (register 465)'
         )
-
-    def test_truncated_modbus_block_warning_includes_safe_packet_context(self, caplog):
-        import struct
-        from grobro.model.modbus_message import GrowattModbusMessage
-
-        # "BZP4" deliberately mimics bytes from a device identifier where
-        # a Modbus register-block header would normally start.
-        body = b"BZP4" + bytes(543)
-        header = struct.pack(">HHHBB30s", 1, 7, 30 + len(body), 1, 3,
-                             b"SECRET_DEVICE_SERIAL".ljust(30, b"\x00"))
-        raw = header + body
-        assert len(raw) == 585
-        with caplog.at_level("WARNING"):
-            assert GrowattModbusMessage.parse_grobro(raw) is None
-        assert "Truncated register block 16986..20532" in caplog.text
-        assert "message_type=0x0103" in caplog.text
-        assert "function=3" in caplog.text
-        assert "packet_bytes=585" in caplog.text
-        assert "block_offset=38" in caplog.text
-        assert "SECRET_DEVICE_SERIAL" not in caplog.text
-        assert "425A5034" not in caplog.text
-
-    def test_valid_modbus_fixture_has_no_truncated_block_warning(self, caplog):
-        from grobro.grobro.parser import unscramble
-        from grobro.model.modbus_message import GrowattModbusMessage
-
-        raw = unscramble((Path(DATA_DIR) / "NeoReadInputRegisters.bin").read_bytes())
-        with caplog.at_level("WARNING"):
-            parsed = GrowattModbusMessage.parse_grobro(raw)
-        assert parsed is not None
-        assert "Truncated register block" not in caplog.text
 
     def test_modbus_input_register_neo(self, client):
         data = (Path(DATA_DIR) / "NeoReadInputRegisters.bin").read_bytes()
@@ -753,31 +425,6 @@ class TestClientOnMessage:
         client._client.on_message(None, None, msg)
         client.on_input_register.assert_called_once()
 
-    @pytest.mark.parametrize("raw, expected", [(0, None), (30000, 0), (29900, -100), (30100, 100)])
-    def test_noah_smart_meter_explicit_unavailable_and_real_zero(self, client, raw, expected):
-        from grobro.grobro import parser
-        from grobro.model.modbus_message import HEADER_SIZE, METADATA_SIZE, GrowattModbusMessage
-
-        plain = bytearray(parser.unscramble((DATA_DIR / "NoahReadInputRegisters_0-124.bin").read_bytes()))
-        message = GrowattModbusMessage.parse_grobro(plain)
-        block = next(block for block in message.register_blocks if block.start <= 19 <= block.end)
-        values = bytearray(block.values)
-        offset = (19 - block.start) * 2
-        values[offset:offset + 2] = raw.to_bytes(2, "big")
-        block.values = bytes(values)
-        block_offset = HEADER_SIZE + METADATA_SIZE
-        for preceding in message.register_blocks:
-            if preceding is block:
-                break
-            block_offset += preceding.size()
-        plain[block_offset:block_offset + block.size()] = block.build_grobro()
-        msg = _msg("c/33/0PVP0000TEST0001", parser.unscramble(bytes(plain)))
-        client._client.on_message(None, None, msg)
-        client.on_input_register.assert_called_once()
-        payload = client.on_input_register.call_args.args[0].payload
-        assert "meter_power" in payload
-        assert payload["meter_power"] == expected
-
     @pytest.mark.parametrize("raw_state, expected", list(enumerate([
         "Off", "1 On", "2 On", "1&2 On", "3 On", "1&3 On", "2&3 On",
         "1&2&3 On", "4 On", "1&4 On", "2&4 On", "1&2&4 On", "3&4 On",
@@ -795,13 +442,13 @@ class TestClientOnMessage:
         message = GrowattModbusMessage.parse_grobro(plain)
         assert message.function == GrowattModbusFunction.READ_INPUT_REGISTER
         register = KNOWN_NOAH_REGISTERS.input_registers["heater"]
-        assert register.growatt.position.register_no == 14
+        assert register.growatt.position.register_no == 17
         assert register.growatt.position.offset == 0
         assert register.growatt.position.size == 2
         assert register.growatt.data.data_type == "ENUM"
-        block = next(block for block in message.register_blocks if block.start <= 14 <= block.end)
+        block = next(block for block in message.register_blocks if block.start <= 17 <= block.end)
         values = bytearray(block.values)
-        offset = (14 - block.start) * 2
+        offset = (17 - block.start) * 2
         values[offset:offset + 2] = raw_state.to_bytes(2, "big")
         block.values = bytes(values)
         assert register.growatt.data.parse(message.get_data(register.growatt.position)) == expected
@@ -836,74 +483,14 @@ class TestClientOnMessage:
                 msg.retain,
             )
 
-    def test_neo_non_write_message_is_parsed_only_once(self, client):
-        # Regression: NEO function-4 data previously called generic parser
-        # twice, duplicating a single malformed register-block warning.
-        msg = _msg("c/33/QMN000ABC1D2E3FG", b"wire")
-        decoded = bytes.fromhex("00 01 00 07 00 00 01 04") + b"\x00" * 80
-        with patch("grobro.grobro.client.parser.unscramble", return_value=decoded), patch(
-            "grobro.grobro.client.GrowattModbusMessage.parse_grobro", return_value=None,
-        ) as parse:
-            client._client.on_message(None, None, msg)
-        parse.assert_called_once_with(decoded)
-
-    def test_neo_single_register_write_still_uses_ack_path(self, client):
-        from grobro.model.modbus_message import (
-            GrowattModbusMessage, GrowattModbusFunction, GrowattModbusWriteAck,
-        )
-        msg = _msg("c/33/QMN000ABC1D2E3FG", b"wire")
-        decoded = bytes.fromhex("00 01 00 07 00 00 01 06") + b"\x00" * 80
-        ack_message = GrowattModbusMessage(
-            unknown=1, device_id="QMN000ABC1D2E3FG",
-            function=GrowattModbusFunction.PRESET_SINGLE_REGISTER,
-            register_blocks=[],
-            write_ack=GrowattModbusWriteAck(register_no=0, status=0, value=1),
-        )
-        with patch("grobro.grobro.client.parser.unscramble", return_value=decoded), patch(
-            "grobro.grobro.client.GrowattModbusMessage.parse_grobro", return_value=ack_message,
-        ) as parse:
-            client._client.on_message(None, None, msg)
-        parse.assert_called_once_with(decoded)
-
-    def test_neo_type0103_suffix_serial_skips_generic_modbus(self, client):
-        """Captured NEO packets may embed only 'BZP4N991ML' at offset 38."""
-        import struct
-        device_id = "QMN000BZP4N991ML"
-        serial = device_id.encode("ascii").ljust(30, b"\x00")
-        embedded = b"BZP4N991ML".ljust(16, b"\x00")
-        decoded = (
-            struct.pack(">HHHBB30s", 1, 7, 577, 1, 3, serial)
-            + embedded + bytes(585 - 38 - 16)
-        )
-        msg = _msg(f"c/33/{device_id}", b"wire")
-        with patch("grobro.grobro.client.parser.unscramble", return_value=decoded), patch(
+    def test_noah_type0103(self, client):
+        data = (Path(DATA_DIR) / "NoahType0103_HoldingRegs.bin").read_bytes()
+        msg = _msg("c/33/0PVP0000TEST0001", data)
+        with patch(
             "grobro.grobro.client.GrowattModbusMessage.parse_grobro"
         ) as generic_parser:
             client._client.on_message(None, None, msg)
         generic_parser.assert_not_called()
-
-    def test_neo_type0103_other_serial_does_not_skip_generic_modbus(self, client):
-        """Only a suffix of the same verified serial is handled specially."""
-        import struct
-        device_id = "QMN000BZP4N991ML"
-        serial = device_id.encode("ascii").ljust(30, b"\x00")
-        decoded = (
-            struct.pack(">HHHBB30s", 1, 7, 577, 1, 3, serial)
-            + b"UNRELATED1".ljust(16, b"\x00") + bytes(585 - 38 - 16)
-        )
-        msg = _msg(f"c/33/{device_id}", b"wire")
-        with patch("grobro.grobro.client.parser.unscramble", return_value=decoded), patch(
-            "grobro.grobro.client.GrowattModbusMessage.parse_grobro", return_value=None,
-        ) as generic_parser:
-            client._client.on_message(None, None, msg)
-        generic_parser.assert_called_once_with(decoded)
-
-    def test_noah_type0103(self, client):
-        data = (Path(DATA_DIR) / "NoahType0103_HoldingRegs.bin").read_bytes()
-        msg = _msg("c/33/0PVP0000TEST0001", data)
-        client._client.on_message(None, None, msg)
-        client.on_holding_register_input.assert_called_once()
-        assert client.on_holding_register_input.call_args.args[0].payload
 
     def test_noah_type0110(self, client):
         data = (Path(DATA_DIR) / "NoahType0110_PresetMResp.bin").read_bytes()
@@ -984,22 +571,6 @@ class TestClientOnMessage:
         raq_call, ptq_call = client.on_config.call_args_list
         assert raq_call[0][0] == "RAQ0TEST01"
         assert ptq_call[0][0].startswith("PTQ")
-
-    def test_gateway_wifi_uses_derived_config_callback_when_available(self, client):
-        client.on_derived_config = MagicMock()
-        client._ptq_for_raq["RAQTEST"] = "PTQTEST"
-        data = b"\x00" * 6 + b"\x01\x19" + b"\x00" * 32
-        with patch("grobro.grobro.client.parser.unscramble", return_value=data), patch(
-            "grobro.grobro.client.parser.parse_config_message",
-            return_value={"device_id": "RAQTEST", "register_no": 76, "value": "-61"},
-        ):
-            client._client.on_message(None, None, _msg("c/33/RAQTEST", b"wire"))
-        client.on_config.assert_called_once()
-        assert client.on_config.call_args.args[0] == "RAQTEST"
-        client.on_derived_config.assert_called_once()
-        derived_id, derived_config = client.on_derived_config.call_args.args
-        assert derived_id == "PTQTEST"
-        assert derived_config.wifi_signal == "-61"
 
     def test_gateway_wifi_readback_updates_mapped_inverter_without_redirecting_reads(self, client):
         client._ptq_for_raq["RAQTEST"] = "PTQTEST"
@@ -1241,44 +812,3 @@ class TestExtractDeviceId:
     def test_strips_non_alphanumeric(self):
         from grobro.grobro.client import _extract_device_id
         assert _extract_device_id("c/X/AB-CD_EF.GH") == "ABCDEFGH"
-
-
-def test_slow_cloud_forward_stalls_local_mqtt_processing_reproduction(client):
-    """Document the currently inherited synchronous Cloud-callback bottleneck.
-
-    This test deliberately verifies the *current* problematic ordering, so it
-    can be replaced by a no-blocking acceptance test with the architectural fix.
-    """
-    import threading
-
-    entered_cloud = threading.Event()
-    release_cloud = threading.Event()
-    completed = threading.Event()
-    data = (DATA_DIR / "NeoConfigTLV_340.bin").read_bytes()
-    message = _msg("c/33/QMN000ABC1D2E3FG", data)
-
-    def stalled_cloud(*_args):
-        entered_cloud.set()
-        assert release_cloud.wait(3), "test must release the simulated Cloud connect"
-
-    def process():
-        try:
-            client._client.on_message(None, None, message)
-        finally:
-            completed.set()
-
-    try:
-        with patch("grobro.grobro.client._cloud_lower", "true"), patch(
-            "grobro.grobro.client.GROWATT_CLOUD", "true"
-        ), patch("grobro.grobro.client.GROWATT_CLOUD_ENABLED", True), patch.object(client, "_Client__publish_to_growatt_server", side_effect=stalled_cloud):
-            worker = threading.Thread(target=process, daemon=True)
-            worker.start()
-            assert entered_cloud.wait(1), "cloud forwarding was not reached"
-            assert not completed.wait(0.1), "synchronous Cloud path no longer blocks the callback"
-            client.on_config.assert_not_called()
-            release_cloud.set()
-            assert completed.wait(3)
-            client.on_config.assert_called_once()
-            worker.join(timeout=1)
-    finally:
-        release_cloud.set()

@@ -65,9 +65,6 @@ configuration:
   MAX_SLOTS:
     name: Créneaux batterie
     description: Nombre de créneaux de programmation batterie exposés dans Home Assistant.
-  NEXA_WEEKDAY_CONTROLS:
-    name: Jours NEXA (expérimental)
-    description: "Active les interrupteurs des jours NEXA. Désactivé par défaut ; compatibilité matérielle non confirmée."
   MAX_BAT:
     name: Nombre maximal de batteries
     description: Nombre maximal de modules batterie affichés dans Home Assistant. Automatique utilise le nombre détecté.

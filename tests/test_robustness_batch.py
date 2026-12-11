@@ -108,7 +108,6 @@ def test_device_offline_failure_does_not_skip_remaining_shutdown(tmp_path, monke
     with patch("paho.mqtt.client.Client"):
         target = ha.Client(model.MQTTConfig(host="localhost", port=1883))
     target._config_cache = {"QMNTEST1": None, "QMNTEST2": None}
-    target._ha_mqtt_connected = True
     def publish(topic, *args, **kwargs):
         if topic.endswith("QMNTEST1/availability"):
             raise error("socket unavailable")

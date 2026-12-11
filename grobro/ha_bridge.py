@@ -38,11 +38,7 @@ def load_bridge_mqtt_configs():
         prefix="SOURCE",
         defaults=model.MQTTConfig(host="localhost", port=1883),
     )
-    if os.getenv("TARGET_MQTT_HOST", "").strip().lower() == "auto":
-        from grobro.ha.mqtt_service import discover_mqtt_service
-        target = discover_mqtt_service()
-    else:
-        target = model.MQTTConfig.from_env(prefix="TARGET", defaults=source)
+    target = model.MQTTConfig.from_env(prefix="TARGET", defaults=source)
     forward = model.MQTTConfig.from_env(
         prefix="FORWARD",
         defaults=model.MQTTConfig(host="mqtt.growatt.com", port=7006),
@@ -55,7 +51,6 @@ def wire_clients(ha_client, grobro_client) -> None:
     grobro_client.on_input_register = ha_client.publish_input_register
     grobro_client.on_holding_register_input = ha_client.publish_holding_register_input
     grobro_client.on_config = ha_client.set_config
-    grobro_client.on_derived_config = ha_client.set_derived_config
     grobro_client.on_config_read_response = ha_client.handle_config_read_response
     grobro_client.on_config_register_value = ha_client.publish_config_register_value
     grobro_client.on_smart_meter = ha_client.publish_smart_meter

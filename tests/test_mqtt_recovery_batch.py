@@ -99,9 +99,6 @@ def test_cloud_publish_exception_does_not_replay_old_packet(clients, error):
 def test_rejected_clock_publish_is_not_counted_as_synchronized(failure):
     callback = MagicMock(side_effect=[failure, (0, None)])
     client = SimpleNamespace(on_config_command=callback, _config_cache={"QMNTEST": None, "0PVPTEST": None})
-    from time import monotonic
-
-    client._device_last_seen = dict.fromkeys(client._config_cache, monotonic())
     assert sync_supported_clocks(client, datetime(2026, 10, 2, 12)) == 1
     assert callback.call_count == 2
     assert all(call.args[1:] == (31, "2026-10-02 12:00:00") for call in callback.call_args_list)
@@ -128,8 +125,6 @@ def test_connect_availability_error_does_not_skip_recovery(clients, stage, error
 @pytest.mark.parametrize("failure", [(4, None), RuntimeError("socket unavailable"), OSError("socket unavailable")],
                          ids=["return-code", "runtime-error", "socket-error"])
 def test_failed_bridge_online_publish_is_retried_on_live_device(clients, failure):
-    from grobro.ha.device_inventory import clear_device_inventory
-    clear_device_inventory()
     _, target = clients
     with patch.object(target._client, "publish", side_effect=[failure, (0, None), (0, None)]), patch("grobro.ha.neo_power_runtime.schedule_known_neo_state_probe"):
         target._Client__on_connect(target._client, None, None, SimpleNamespace(is_failure=False), None)
@@ -139,68 +134,3 @@ def test_failed_bridge_online_publish_is_retried_on_live_device(clients, failure
         assert len(online) == 2
         assert all(call.args[1] == "online" and call.kwargs == {"qos": 1, "retain": True} for call in online)
         assert target._last_availability["QMNTEST"] is True
-
-
-def test_broker_rejected_subscription_is_retried_on_next_device_activity(clients):
-    _, target = clients
-    target._client.subscribe.return_value = (0, 23)
-    target._Client__subscribe_commands(target._client)
-    assert not target._command_subscription_pending
-
-    # SUBACK rejection is distinct from subscribe() being accepted locally.
-    target._Client__on_subscribe(target._client, None, 23, [0x80], None)
-    assert target._command_subscription_pending
-    target._client.subscribe.reset_mock()
-
-    with patch.object(target, "_Client__reset_device_timer"):
-        target._Client__refresh_device_activity("QMNTEST")
-    target._client.subscribe.assert_called_once()
-    assert not target._command_subscription_pending
-
-
-def test_successful_subscription_ack_does_not_trigger_retry(clients):
-    _, target = clients
-    target._client.subscribe.return_value = (0, 24)
-    target._Client__subscribe_commands(target._client)
-    target._Client__on_subscribe(target._client, None, 24, [0, 0], None)
-    assert not target._command_subscription_pending
-
-
-@pytest.mark.parametrize(("device_id", "register_no", "expected_timeout"), [
-    ("QMNTEST", 76, 10),
-    ("0PVPTEST", 76, 10),
-    ("0HVRTEST", 76, 10),
-    ("QMNTEST", 4, 60),
-    ("0PVPTEST", 4, 60),
-    ("0HVRTEST", 4, 60),
-])
-def test_shared_config_read_timeout_for_neo_noah_nexa(clients, device_id, register_no, expected_timeout):
-    from collections import deque
-
-    _, target = clients
-    target.config_reads_ready = lambda: True
-    target.on_config_read = MagicMock(return_value=(0, None))
-    target._config_read_queues[device_id] = deque([register_no])
-    with patch.object(target, "_Client__start_config_read_timer") as schedule:
-        target._Client__kickoff_next_config_read(device_id)
-    schedule.assert_called_once()
-    assert schedule.call_args.args[0] == expected_timeout
-    assert schedule.call_args.args[1] == target._Client__config_read_timeout
-    target.on_config_read.assert_called_once_with(device_id, register_no)
-
-
-@pytest.mark.parametrize("device_id", ["QMNTEST", "0PVPTEST", "0HVRTEST"])
-def test_shared_wifi_timeout_continues_queue_without_device_specific_logic(clients, device_id):
-    from collections import deque
-
-    _, target = clients
-    target.config_reads_ready = lambda: True
-    target.on_config_read = MagicMock(return_value=(0, None))
-    target._config_read_queues[device_id] = deque([76, 4])
-    with patch.object(target, "_Client__start_config_read_timer") as schedule:
-        target._Client__kickoff_next_config_read(device_id)
-        target._Client__config_read_timeout(device_id, 76)
-
-    assert [call.args[1] for call in target.on_config_read.call_args_list] == [76, 4]
-    assert [call.args[0] for call in schedule.call_args_list] == [10, 60]
-    assert target._config_read_inflight[device_id] == 4

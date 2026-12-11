@@ -65,9 +65,6 @@ configuration:
   MAX_SLOTS:
     name: Batterij-tijdsloten
     description: Aantal batterijplanningstijdsloten dat in Home Assistant wordt weergegeven.
-  NEXA_WEEKDAY_CONTROLS:
-    name: NEXA-weekdagen (experimenteel)
-    description: "Schakelt NEXA-weekdagschakelaars in. Standaard uitgeschakeld; hardwarecompatibiliteit nog niet bevestigd."
   MAX_BAT:
     name: Maximaal aantal batterijen
     description: Maximaal aantal batterijmodules dat in Home Assistant wordt weergegeven. Automatisch gebruikt het gedetecteerde aantal.

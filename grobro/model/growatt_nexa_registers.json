@@ -11,7 +11,7 @@
         "publish": true,
         "name": "Update Interval",
         "type": "number",
-        "unit_of_measurement": "s",
+        "unit_of_measurement": "min",
         "min": 0,
         "max": 60,
         "step": 1
@@ -120,159 +120,6 @@
     }
   },
   "holding_registers": {
-    "slot1_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 342,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 1 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot2_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 344,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 2 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot3_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 346,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 3 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot4_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 348,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 4 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot5_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 350,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 5 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot6_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 352,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 6 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot7_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 354,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 7 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot8_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 356,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 8 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
-    "slot9_weekdays_raw": {
-      "growatt": {
-        "position": {
-          "register_no": 358,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Slot 9 Weekdays Raw",
-        "publish": false,
-        "type": "sensor"
-      }
-    },
     "charge_limit": {
       "growatt": {
         "position": {
@@ -1343,569 +1190,6 @@
     }
   },
   "input_registers": {
-    "battery4Serial": {
-      "growatt": {
-        "position": {
-          "register_no": 57,
-          "offset": 0,
-          "size": 16
-        },
-        "data": {
-          "data_type": "STRING"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 4 Serial",
-        "publish": true,
-        "icon": "mdi:identifier",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery3Serial": {
-      "growatt": {
-        "position": {
-          "register_no": 45,
-          "offset": 0,
-          "size": 16
-        },
-        "data": {
-          "data_type": "STRING"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 3 Serial",
-        "publish": true,
-        "icon": "mdi:identifier",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery2Serial": {
-      "growatt": {
-        "position": {
-          "register_no": 33,
-          "offset": 0,
-          "size": 16
-        },
-        "data": {
-          "data_type": "STRING"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 2 Serial",
-        "publish": true,
-        "icon": "mdi:identifier",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery1Serial": {
-      "growatt": {
-        "position": {
-          "register_no": 21,
-          "offset": 0,
-          "size": 16
-        },
-        "data": {
-          "data_type": "STRING"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 1 Serial",
-        "publish": true,
-        "icon": "mdi:identifier",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery4Protection": {
-      "growatt": {
-        "position": {
-          "register_no": 68,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 4 Protection",
-        "publish": true,
-        "icon": "mdi:shield-alert-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery4Alarm": {
-      "growatt": {
-        "position": {
-          "register_no": 67,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 4 Alarm",
-        "publish": true,
-        "icon": "mdi:battery-alert-variant-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery3Protection": {
-      "growatt": {
-        "position": {
-          "register_no": 56,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 3 Protection",
-        "publish": true,
-        "icon": "mdi:shield-alert-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery3Alarm": {
-      "growatt": {
-        "position": {
-          "register_no": 55,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 3 Alarm",
-        "publish": true,
-        "icon": "mdi:battery-alert-variant-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery2Protection": {
-      "growatt": {
-        "position": {
-          "register_no": 44,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 2 Protection",
-        "publish": true,
-        "icon": "mdi:shield-alert-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery2Alarm": {
-      "growatt": {
-        "position": {
-          "register_no": 43,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 2 Alarm",
-        "publish": true,
-        "icon": "mdi:battery-alert-variant-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery1Protection": {
-      "growatt": {
-        "position": {
-          "register_no": 32,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 1 Protection",
-        "publish": true,
-        "icon": "mdi:shield-alert-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "battery1Alarm": {
-      "growatt": {
-        "position": {
-          "register_no": 31,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 1 Alarm",
-        "publish": true,
-        "icon": "mdi:battery-alert-variant-outline",
-        "entity_category": "diagnostic"
-      }
-    },
-    "batteryFaults": {
-      "growatt": {
-        "position": {
-          "register_no": 15,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Battery Faults",
-        "publish": true,
-        "icon": "mdi:battery-alert",
-        "entity_category": "diagnostic"
-      }
-    },
-    "heater": {
-      "growatt": {
-        "position": {
-          "register_no": 14,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "ENUM",
-          "enum_options": {
-            "enum_type": "INT_MAP",
-            "values": {
-              "0": "Off",
-              "1": "1 On",
-              "2": "2 On",
-              "3": "1&2 On",
-              "4": "3 On",
-              "5": "1&3 On",
-              "6": "2&3 On",
-              "7": "1&2&3 On",
-              "8": "4 On",
-              "9": "1&4 On",
-              "10": "2&4 On",
-              "11": "1&2&4 On",
-              "12": "3&4 On",
-              "13": "1&3&4 On",
-              "14": "2&3&4 On",
-              "15": "All On"
-            }
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Heater",
-        "publish": true,
-        "icon": "mdi:radiator"
-      }
-    },
-    "internalFaults": {
-      "growatt": {
-        "position": {
-          "register_no": 2,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Internal Faults",
-        "publish": true,
-        "icon": "mdi:alert-circle"
-      }
-    },
-    "gridFaults": {
-      "growatt": {
-        "position": {
-          "register_no": 3,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Grid Faults",
-        "publish": true,
-        "icon": "mdi:alert-circle"
-      }
-    },
-    "outputFaults": {
-      "growatt": {
-        "position": {
-          "register_no": 4,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Output Faults",
-        "publish": true,
-        "icon": "mdi:alert-circle"
-      }
-    },
-    "meterConnected": {
-      "growatt": {
-        "position": {
-          "register_no": 6,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Smart Meter Connected",
-        "publish": true,
-        "icon": "mdi:meter-electric"
-      }
-    },
-    "meterPower": {
-      "growatt": {
-        "position": {
-          "register_no": 19,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": -30000,
-            "multiplier": 1,
-            "unavailable": 0
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Smart Meter Power",
-        "publish": true,
-        "state_class": "measurement",
-        "device_class": "power",
-        "unit_of_measurement": "W",
-        "icon": "mdi:meter-electric"
-      }
-    },
-    "smartPlugConnected": {
-      "growatt": {
-        "position": {
-          "register_no": 88,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Smart Plug Connected",
-        "publish": true,
-        "icon": "mdi:power-socket-eu"
-      }
-    },
-    "smartPlugPower": {
-      "growatt": {
-        "position": {
-          "register_no": 89,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Smart Plug Power",
-        "publish": true,
-        "state_class": "measurement",
-        "device_class": "power",
-        "unit_of_measurement": "W",
-        "icon": "mdi:power-socket-eu"
-      }
-    },
-    "batteryDischargeEnergyToday": {
-      "growatt": {
-        "position": {
-          "register_no": 79,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": 0,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Battery discharge energy today",
-        "publish": true,
-        "state_class": "total_increasing",
-        "device_class": "energy",
-        "unit_of_measurement": "kWh",
-        "icon": "mdi:battery-arrow-down"
-      }
-    },
-    "batteryChargeEnergyToday": {
-      "growatt": {
-        "position": {
-          "register_no": 80,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": 0,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Battery charge energy today",
-        "publish": true,
-        "state_class": "total_increasing",
-        "device_class": "energy",
-        "unit_of_measurement": "kWh",
-        "icon": "mdi:battery-arrow-up"
-      }
-    },
-    "acOutputEnergyToday": {
-      "growatt": {
-        "position": {
-          "register_no": 82,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": 0,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "AC output energy today",
-        "publish": true,
-        "state_class": "total_increasing",
-        "device_class": "energy",
-        "unit_of_measurement": "kWh",
-        "icon": "mdi:transmission-tower-export"
-      }
-    },
-    "offGridVoltage": {
-      "growatt": {
-        "position": {
-          "register_no": 109,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": 0,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Off-grid Voltage",
-        "publish": true,
-        "state_class": "measurement",
-        "device_class": "voltage",
-        "unit_of_measurement": "V",
-        "icon": "mdi:flash"
-      }
-    },
-    "inverterTemp": {
-      "growatt": {
-        "position": {
-          "register_no": 113,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Inverter Temperature",
-        "publish": true,
-        "state_class": "measurement",
-        "device_class": "temperature",
-        "unit_of_measurement": "°C",
-        "icon": "mdi:thermometer"
-      }
-    },
-    "batteryCurrent": {
-      "growatt": {
-        "position": {
-          "register_no": 118,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": -3000,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Battery Current",
-        "publish": true,
-        "state_class": "measurement",
-        "device_class": "current",
-        "unit_of_measurement": "A",
-        "icon": "mdi:current-dc"
-      }
-    },
-    "offGridModeActive": {
-      "growatt": {
-        "position": {
-          "register_no": 18,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "INT"
-        }
-      },
-      "homeassistant": {
-        "name": "Off-grid Mode Active",
-        "publish": true,
-        "icon": "mdi:power-plug-off"
-      }
-    },
     "pac": {
       "growatt": {
         "position": {
@@ -2233,31 +1517,6 @@
         "icon": "mdi:thermometer"
       }
     },
-    "battery2Temp": {
-      "growatt": {
-        "position": {
-          "register_no": 42,
-          "offset": 0,
-          "size": 2
-        },
-        "data": {
-          "data_type": "FLOAT",
-          "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
-          }
-        }
-      },
-      "homeassistant": {
-        "name": "Battery 2 Temperature",
-        "publish": true,
-        "state_class": "measurement",
-        "device_class": "temperature",
-        "unit_of_measurement": "°C",
-        "icon": "mdi:thermometer",
-        "suggested_display_precision": 1
-      }
-    },
     "bat2_ser_part_1": {
       "growatt": {
         "position": {
@@ -2558,9 +1817,9 @@
     "eacToday": {
       "growatt": {
         "position": {
-          "register_no": 71,
+          "register_no": 72,
           "offset": 0,
-          "size": 4
+          "size": 2
         },
         "data": {
           "data_type": "FLOAT",
@@ -2582,9 +1841,9 @@
     "eacMonth": {
       "growatt": {
         "position": {
-          "register_no": 73,
+          "register_no": 74,
           "offset": 0,
-          "size": 4
+          "size": 2
         },
         "data": {
           "data_type": "FLOAT",
@@ -2606,9 +1865,9 @@
     "eacYear": {
       "growatt": {
         "position": {
-          "register_no": 75,
+          "register_no": 76,
           "offset": 0,
-          "size": 4
+          "size": 2
         },
         "data": {
           "data_type": "FLOAT",
@@ -2630,9 +1889,9 @@
     "eacTotal": {
       "growatt": {
         "position": {
-          "register_no": 77,
+          "register_no": 78,
           "offset": 0,
-          "size": 4
+          "size": 2
         },
         "data": {
           "data_type": "FLOAT",
@@ -2755,8 +2014,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
+            "delta": 0,
+            "multiplier": 0.01
           }
         }
       },
@@ -2827,8 +2086,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
+            "delta": 0,
+            "multiplier": 0.01
           }
         }
       },
@@ -2851,8 +2110,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
+            "delta": 0,
+            "multiplier": 0.01
           }
         }
       },
@@ -3011,8 +2270,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
+            "delta": 0,
+            "multiplier": 0.01
           }
         }
       },
@@ -3083,8 +2342,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -273.1,
-            "multiplier": 0.1
+            "delta": 0,
+            "multiplier": 0.01
           }
         }
       },
@@ -3107,8 +2366,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -300,
-            "multiplier": 0.01
+            "delta": -30000,
+            "multiplier": 1
           }
         }
       },
@@ -3116,9 +2375,7 @@
         "name": "Register No 110",
         "publish": true,
         "state_class": "measurement",
-        "icon": "mdi:current-ac",
-        "unit_of_measurement": "A",
-        "device_class": "current"
+        "icon": "mdi:thermometer"
       }
     },
     "register_111": {
@@ -3131,8 +2388,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -3000,
-            "multiplier": 0.1
+            "delta": -30000,
+            "multiplier": 1
           }
         }
       },
@@ -3140,9 +2397,7 @@
         "name": "Register No 111",
         "publish": true,
         "state_class": "measurement",
-        "icon": "mdi:flash",
-        "unit_of_measurement": "W",
-        "device_class": "power"
+        "icon": "mdi:flash"
       }
     },
     "register_112": {
@@ -3156,7 +2411,7 @@
           "data_type": "FLOAT",
           "float_options": {
             "delta": 0,
-            "multiplier": 0.1
+            "multiplier": 1
           }
         }
       },
@@ -3164,9 +2419,7 @@
         "name": "Register No 112",
         "publish": true,
         "state_class": "measurement",
-        "icon": "mdi:flash",
-        "unit_of_measurement": "V",
-        "device_class": "voltage"
+        "icon": "mdi:thermometer"
       }
     },
     "register_114": {
@@ -3180,7 +2433,7 @@
           "data_type": "FLOAT",
           "float_options": {
             "delta": 0,
-            "multiplier": 0.1
+            "multiplier": 1
           }
         }
       },
@@ -3188,9 +2441,7 @@
         "name": "Register No 114",
         "publish": true,
         "state_class": "measurement",
-        "icon": "mdi:flash",
-        "unit_of_measurement": "V",
-        "device_class": "voltage"
+        "icon": "mdi:flash"
       }
     },
     "onGridVoltage": {
@@ -3227,8 +2478,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -3000,
-            "multiplier": 0.1
+            "delta": 0,
+            "multiplier": 1
           }
         }
       },
@@ -3251,8 +2502,8 @@
         "data": {
           "data_type": "FLOAT",
           "float_options": {
-            "delta": -300,
-            "multiplier": 0.01
+            "delta": -30000,
+            "multiplier": 1
           }
         }
       },
@@ -3260,9 +2511,7 @@
         "name": "Register No 117",
         "publish": true,
         "state_class": "measurement",
-        "icon": "mdi:current-ac",
-        "unit_of_measurement": "A",
-        "device_class": "current"
+        "icon": "mdi:thermometer"
       }
     },
     "fw_version_part_1": {

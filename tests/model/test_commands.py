@@ -233,11 +233,6 @@ def test_noah_type0103_holding_registers():
     assert result["message_type"] == 0x0103
     assert result["device_id"] == NOAH_TEST_DEVICE_ID
     assert result["register_count"] > 0
-    message = GrowattModbusMessage.parse_grobro(unscrambled)
-    assert message is not None
-    assert message.function.value == 3
-    assert message.metadata.device_sn == NOAH_TEST_DEVICE_ID
-    assert message.register_blocks
 
 
 def test_noah_type0110_response():

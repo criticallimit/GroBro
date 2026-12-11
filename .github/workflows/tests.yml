@@ -44,18 +44,11 @@ jobs:
   test:
     runs-on: ubuntu-latest
     strategy:
-      fail-fast: false
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
 
     steps:
       - uses: actions/checkout@v6
-      - name: Checkout immutable 3.4.3 compatibility baseline
-        uses: actions/checkout@v6
-        with:
-          ref: 5863af1663a139f25ebe1fadab7888d0c64c334a
-          path: .compat-343
-          persist-credentials: false
 
       - name: Set up Python ${{ matrix.python-version }}
         uses: actions/setup-python@v6
@@ -85,13 +78,8 @@ jobs:
           allow_anonymous true
           persistence false
           EOF
-          # Ubuntu's packaged Mosquitto runs under AppArmor; /tmp configs
-          # can be rejected even with mode 0644. Use /etc/mosquitto instead.
-          sudo systemctl stop mosquitto || true
-          sudo install -m 644 /tmp/grobro-mosquitto.conf /etc/mosquitto/ci-source.conf
-          sudo install -m 644 /tmp/grobro-target-mosquitto.conf /etc/mosquitto/ci-target.conf
-          mosquitto -c /etc/mosquitto/ci-source.conf -d
-          mosquitto -c /etc/mosquitto/ci-target.conf -d
+          mosquitto -c /tmp/grobro-mosquitto.conf -d
+          mosquitto -c /tmp/grobro-target-mosquitto.conf -d
           for attempt in {1..20}; do
             if mosquitto_pub -h 127.0.0.1 -p 1883 -t grobro/ci/health -m ready &&
                mosquitto_pub -h 127.0.0.1 -p 1884 -t grobro/ci/health -m ready; then
@@ -107,5 +95,4 @@ jobs:
           E2E_MQTT_HOST: 127.0.0.1
           E2E_MQTT_PORT: "1883"
           E2E_MQTT_TARGET_PORT: "1884"
-          GROBRO_COMPAT_BASE: ${{ github.workspace }}/.compat-343
         run: python -m pytest tests/ -v --cov=grobro --cov-report=term-missing --cov-report=xml

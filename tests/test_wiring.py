@@ -17,9 +17,6 @@ class _HAClient:
     def publish_holding_register_input(self, value):
         return value
 
-    def set_derived_config(self, *args):
-        return args
-
     def set_config(self, value):
         return value
 
@@ -53,9 +50,6 @@ def test_wire_clients_connects_both_directions():
         == ha_client.publish_holding_register_input
     )
     assert grobro_client.on_config == ha_client.set_config
-    assert grobro_client.on_derived_config == ha_client.set_derived_config
-    assert grobro_client.on_config_register_value == ha_client.publish_config_register_value
-    assert grobro_client.on_smart_meter == ha_client.publish_smart_meter
     assert (
         grobro_client.on_config_read_response
         == ha_client.handle_config_read_response

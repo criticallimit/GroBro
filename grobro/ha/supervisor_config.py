@@ -14,8 +14,6 @@ import urllib.request
 
 _SUPERVISOR_BASE = "http://supervisor"
 _OPTIONS_LOCK = threading.Lock()
-_LOG_SESSION_LOCK = threading.RLock()
-_LOG_SESSION_RESET = False
 _PROCESS_LOG_MARKER = f"BETTER_GROBRO_SESSION_{uuid.uuid4().hex}"
 _PROCESS_STARTED_AT = datetime.now().astimezone().isoformat(timespec="seconds")
 _ALLOWED_OPTIONS = {
@@ -42,7 +40,6 @@ _ALLOWED_OPTIONS = {
     "REGISTER_DEBUG_CHANGES_ONLY",
     "DEVICE_TIMEOUT",
     "MAX_SLOTS",
-    "NEXA_WEEKDAY_CONTROLS",
     "MAX_BAT",
     "AVAILABILITY_SENSOR",
     "TZ",
@@ -73,7 +70,6 @@ _DEFAULTS = {
     "REGISTER_DEBUG_CHANGES_ONLY": True,
     "DEVICE_TIMEOUT": 120,
     "MAX_SLOTS": 1,
-    "NEXA_WEEKDAY_CONTROLS": False,
     "MAX_BAT": "auto",
     "AVAILABILITY_SENSOR": False,
     "TZ": "",
@@ -154,17 +150,6 @@ def mark_process_log_start() -> None:
     print(f"--- {_PROCESS_LOG_MARKER} ---", flush=True)
 
 
-def reset_process_log_view() -> str:
-    """Start a new visible/exportable log session without restarting the add-on."""
-    global _PROCESS_LOG_MARKER, _PROCESS_STARTED_AT, _LOG_SESSION_RESET
-    with _LOG_SESSION_LOCK:
-        _PROCESS_LOG_MARKER = f"BETTER_GROBRO_SESSION_{uuid.uuid4().hex}"
-        _PROCESS_STARTED_AT = datetime.now().astimezone().isoformat(timespec="microseconds")
-        _LOG_SESSION_RESET = True
-        mark_process_log_start()
-        return _PROCESS_STARTED_AT
-
-
 def _supervisor_text_request(path: str) -> str:
     """Fetch plain-text data from Supervisor endpoints such as add-on logs."""
     request = urllib.request.Request(
@@ -210,11 +195,6 @@ def _logs_since_process_start(raw: str) -> str:
 
 def get_current_process_logs() -> dict:
     """Return only log output produced by the current Better GroBro process."""
-    with _LOG_SESSION_LOCK:
-        return _read_current_log_session()
-
-
-def _read_current_log_session() -> dict:
     raw = _supervisor_text_request("/addons/self/logs")
     marker = f"--- {_PROCESS_LOG_MARKER} ---"
     position = raw.rfind(marker)
@@ -229,9 +209,6 @@ def _read_current_log_session() -> dict:
     # Some Supervisor/container startup paths do not retain the early stdout
     # marker. Fall back to the process start timestamp instead of leaving the
     # integrated viewer waiting forever.
-    # Never reintroduce pre-clear lines while the new marker propagates.
-    if _LOG_SESSION_RESET:
-        return {"logs": "", "started_at": _PROCESS_STARTED_AT, "marker_found": False}
     logs = _logs_since_process_start(raw)
     return {
         "logs": logs,

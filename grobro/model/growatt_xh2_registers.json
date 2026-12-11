@@ -2518,7 +2518,7 @@
     "FaultCode": {
       "growatt": {
         "position": {
-          "register_no": 3167,
+          "register_no": 3190,
           "offset": 0,
           "size": 2
         },
@@ -2539,7 +2539,7 @@
     "WarnCode": {
       "growatt": {
         "position": {
-          "register_no": 3168,
+          "register_no": 3191,
           "offset": 0,
           "size": 2
         },
@@ -2561,7 +2561,7 @@
     "Vbat": {
       "growatt": {
         "position": {
-          "register_no": 3169,
+          "register_no": 3192,
           "offset": 0,
           "size": 2
         },
@@ -2585,12 +2585,12 @@
     "Ibat": {
       "growatt": {
         "position": {
-          "register_no": 3170,
+          "register_no": 3193,
           "offset": 0,
           "size": 2
         },
         "data": {
-          "data_type": "SIGNED_FLOAT",
+          "data_type": "FLOAT",
           "float_options": {
             "delta": 0.0,
             "multiplier": 0.1
@@ -2609,7 +2609,7 @@
     "SOC": {
       "growatt": {
         "position": {
-          "register_no": 3171,
+          "register_no": 3194,
           "offset": 0,
           "size": 2
         },
@@ -2633,7 +2633,7 @@
     "Vbus1": {
       "growatt": {
         "position": {
-          "register_no": 3172,
+          "register_no": 3195,
           "offset": 0,
           "size": 2
         },
@@ -2657,7 +2657,7 @@
     "Vbus2": {
       "growatt": {
         "position": {
-          "register_no": 3173,
+          "register_no": 3196,
           "offset": 0,
           "size": 2
         },
@@ -2681,7 +2681,7 @@
     "Ibb": {
       "growatt": {
         "position": {
-          "register_no": 3174,
+          "register_no": 3197,
           "offset": 0,
           "size": 2
         },
@@ -2705,7 +2705,7 @@
     "Illc": {
       "growatt": {
         "position": {
-          "register_no": 3175,
+          "register_no": 3198,
           "offset": 0,
           "size": 2
         },
@@ -2729,7 +2729,7 @@
     "TempA": {
       "growatt": {
         "position": {
-          "register_no": 3176,
+          "register_no": 3199,
           "offset": 0,
           "size": 2
         },
@@ -2753,7 +2753,7 @@
     "TempB": {
       "growatt": {
         "position": {
-          "register_no": 3177,
+          "register_no": 3200,
           "offset": 0,
           "size": 2
         },
@@ -2777,7 +2777,7 @@
     "Pdischr": {
       "growatt": {
         "position": {
-          "register_no": 3178,
+          "register_no": 3201,
           "offset": 0,
           "size": 4
         },
@@ -2801,7 +2801,7 @@
     "Pchr": {
       "growatt": {
         "position": {
-          "register_no": 3180,
+          "register_no": 3203,
           "offset": 0,
           "size": 4
         },
@@ -3021,7 +3021,7 @@
           "size": 2
         },
         "data": {
-          "data_type": "SIGNED_FLOAT",
+          "data_type": "FLOAT",
           "float_options": {
             "delta": 0.0,
             "multiplier": 0.01

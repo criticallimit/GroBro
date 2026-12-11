@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import ssl
 import json
 import logging
 import time
@@ -40,7 +41,6 @@ def _effective_device_timeout(value: int) -> int:
 
 DEVICE_TIMEOUT = _effective_device_timeout(int(os.getenv("DEVICE_TIMEOUT", 120)))
 MAX_SLOTS = int(os.getenv("MAX_SLOTS", "1"))
-NEXA_WEEKDAY_CONTROLS = os.getenv("NEXA_WEEKDAY_CONTROLS", "false").strip().lower() == "true"
 MAX_BAT_RAW = os.getenv("MAX_BAT", "auto")
 try:
     MAX_BAT: int | str = int(MAX_BAT_RAW)
@@ -92,14 +92,11 @@ def _detect_bat_count(payload: dict) -> int:
     return count
 
 
-def _resolve_max_bat(device_id: str, payload: dict | None = None, *, logical_max: int = 1) -> int:
+def _resolve_max_bat(device_id: str, payload: dict | None = None) -> int:
     if isinstance(MAX_BAT, int):
         return max(1, min(4, MAX_BAT))
     if payload is not None:
         count = _detect_bat_count(payload)
-        # Auto mode remembers the largest confirmed stack; a short disconnect
-        # must not delete entities assigned to stable battery serial numbers.
-        count = max(count, min(4, logical_max), _MAX_BAT_CACHE.get(device_id, 1))
         _MAX_BAT_CACHE[device_id] = count
         return count
     return _MAX_BAT_CACHE.get(device_id, 1)
@@ -200,14 +197,15 @@ class Client:
 
         if mqtt_config.username:
             self._client.username_pw_set(mqtt_config.username, mqtt_config.password)
-        mqtt_config.configure_tls(self._client)
+        if mqtt_config.use_tls:
+            self._client.tls_set(cert_reqs=ssl.CERT_NONE)
+            self._client.tls_insecure_set(True)
 
         # Register callbacks before connecting so the initial connect and every
         # later reconnect use exactly the same subscription/bootstrap path.
         self._client.on_message = self.__on_message
         self._client.on_connect = self.__on_connect
         self._client.on_connect_fail = self.__on_connect_fail
-        self._client.on_disconnect = self.__on_disconnect
         self._client.on_subscribe = self.__on_subscribe
         self._client.connect_async(mqtt_config.host, mqtt_config.port, 60)
 
@@ -240,8 +238,6 @@ class Client:
         try:
             with runtime_lock(self):
                 self._stopped = True
-                from grobro.ha.sensor_cache import flush
-                flush(self, force=True)
                 with self._config_read_lock, self._device_timer_lock:
                     cancel_runtime_timers(self)
                 self.__publish_offline_devices()
@@ -261,12 +257,7 @@ class Client:
         return getattr(self, "_bridge_availability_topic", f"{HA_BASE_TOPIC}/grobro/grobro-ha/availability")
 
     def __publish_offline_devices(self):
-        # A device can have emitted live telemetry before its full config was
-        # cached. Include such devices when invalidating retained HA states.
-        from grobro.ha.device_inventory import get_device_inventory
-        known_ids = set(self._config_cache)
-        known_ids.update(item["device_id"] for item in get_device_inventory())
-        for device_id in sorted(known_ids):
+        for device_id in tuple(self._config_cache):
             try:
                 self.__publish_availability(device_id, False)
             except Exception:
@@ -287,18 +278,13 @@ class Client:
     # ------------------- Config Handling -------------------
 
     @guard_runtime
-    def set_derived_config(self, device_id: str, config: model.DeviceConfig):
-        """Apply gateway-derived metadata without pretending the inverter replied."""
-        return self.set_config(device_id, config, mark_activity=False)
-
-    @guard_runtime
-    def set_config(self, device_id: str, config: model.DeviceConfig, *, mark_activity: bool = True):
+    def set_config(self, device_id: str, config: model.DeviceConfig):
         from grobro.ha.config_runtime import _merge_config, persisted_runtime_data, discovery_config_data, load_persisted_config, persist_device_config
         from grobro.ha.device_inventory import observe_device, observe_wifi_signal
 
         observe_device(device_id)
         observe_wifi_signal(device_id, getattr(config, "wifi_signal", None))
-        if mark_activity and hasattr(self, "_client") and hasattr(self, "_device_last_seen"):
+        if hasattr(self, "_client") and hasattr(self, "_device_last_seen"):
             self.__refresh_device_activity(device_id)
 
         config_path = f"config_{device_id}.json"
@@ -329,10 +315,7 @@ class Client:
             LOG.debug("Device metadata unchanged for %s; skipping config save", device_id)
 
         self._config_cache[device_id] = effective_config
-        # Gateway-projected metadata must not start a full inverter config read.
-        # Direct device config still uses the existing automatic refresh path.
-        if mark_activity:
-            self.__refresh_config_if_needed(device_id)
+        self.__refresh_config_if_needed(device_id)
         if not discovery_changed and device_id in self._discovery_cache:
             LOG.debug("No discovery-relevant config change for %s", device_id)
             return
@@ -446,7 +429,7 @@ class Client:
         from types import SimpleNamespace
 
         from grobro.ha.battery_position import (
-            prepare_battery_payload, prepare_nexa_battery_payload,
+            prepare_battery_payload,
         )
         from grobro.ha.device_inventory import observe_device, observe_telemetry, observe_wifi_signal
         from grobro.ha.firmware_runtime import (
@@ -470,8 +453,6 @@ class Client:
         retry_pending_device_config(self, device_id)
         self.__refresh_config_if_needed(device_id)
         state_payload = state.payload
-        from grobro.ha.fault_diagnostics import observe_fault_codes
-        observe_fault_codes(self, device_id, state_payload)
         observe_device(device_id)
         live_config = self._config_cache.get(device_id)
         if live_config is not None:
@@ -496,26 +477,13 @@ class Client:
                 state_payload = dict(state_payload)
                 state_payload["fw_version"] = firmware_version
 
-        # Restore the last confirmed battery count before evaluating discovery.
-        # The per-device measurement cache is separate from manual slot mapping.
-        if device_id not in _MAX_BAT_CACHE and not isinstance(MAX_BAT, int):
-            from grobro.ha.sensor_cache import saved_max_bat
-            _MAX_BAT_CACHE[device_id] = saved_max_bat(self, device_id)
-
         stable_logical_max = 1
-        strict_nexa_slots = False
-        if model.is_family(device_id, "nexa"):
-            state_payload, stable_logical_max, strict_nexa_slots = prepare_nexa_battery_payload(
-                self, device_id, state_payload, use_stable_auto=KEEP_BATTERY_POSITION,
-            )
-        elif model.uses_noah_protocol(device_id):
+        if model.uses_noah_protocol(device_id):
             state_payload, stable_logical_max = prepare_battery_payload(
                 self, device_id, state_payload, use_stable_auto=KEEP_BATTERY_POSITION,
             )
 
-        effective_max_bat = _resolve_max_bat(
-            device_id, state_payload, logical_max=stable_logical_max if strict_nexa_slots else 1,
-        )
+        effective_max_bat = _resolve_max_bat(device_id, state_payload)
         if stable_logical_max > effective_max_bat:
             effective_max_bat = stable_logical_max
 
@@ -525,11 +493,6 @@ class Client:
         except Exception:
             LOG.exception("Could not update discovery for %s; continuing with telemetry", device_id)
         self.__refresh_device_activity(device_id)
-        from grobro.ha.time_sync_runtime import observe_clock_telemetry
-        observe_clock_telemetry(self, device_id)
-        from grobro.ha.nexa_weekday_runtime import initialize_weekdays_on_telemetry
-        if NEXA_WEEKDAY_CONTROLS:
-            initialize_weekdays_on_telemetry(self, device_id, max_slots=MAX_SLOTS)
 
         known_registers = get_known_registers(device_id)
         rules = _register_rules(known_registers)
@@ -545,13 +508,6 @@ class Client:
             known_registers,
             rules,
         )
-        # The nameplate capacity is based only on an explicit pack count
-        # in the current device frame, never on historical discovery slots.
-        from grobro.ha.battery_capacity import SENSOR_KEY, current_battery_energy
-        energy = current_battery_energy(device_id, state.payload)
-        if energy is not None:
-            payload[SENSOR_KEY] = energy
-
         # Share HA's validated values before serial fragments are combined below.
         observe_telemetry(device_id, payload, effective_max_bat)
 
@@ -569,30 +525,6 @@ class Client:
                         payload[combined_key] = combined
                     else:
                         payload.pop(combined_key, None)
-
-        # Backfill only state-like measurements from the last twelve hours;
-        # never publish cached output power/current as if it were live.
-        from grobro.ha.sensor_cache import merge_state
-        payload = merge_state(
-            self, device_id, payload, known_registers,
-            detected_bat_count=_detect_bat_count(state.payload),
-            max_bat=effective_max_bat,
-            strict_logical_slots=strict_nexa_slots,
-            preserve_assignment_gaps=(
-                KEEP_BATTERY_POSITION
-                and any(key.startswith("bat") and key.endswith("_serial") for key in payload)
-            ),
-        )
-
-        if strict_nexa_slots and known_registers is not None:
-            # Missing expansion readings must be explicitly unknown in HA.
-            for key, register in known_registers.input_registers.items():
-                slot = _get_bat_number(key)
-                if slot is not None and 2 <= slot <= effective_max_bat and register.homeassistant.publish:
-                    payload.setdefault(key, None)
-
-        from grobro.ha.device_inventory import observe_battery_cache
-        observe_battery_cache(device_id, payload)
 
         if not _should_serialize_state(self, device_id, payload, commit=False):
             LOG.debug(
@@ -626,15 +558,7 @@ class Client:
             device_id = ha_input.device_id
             self.__refresh_device_activity(device_id)
 
-            from grobro.ha.nexa_weekday_runtime import observe_weekday_word
             for value in ha_input.payload:
-                if value.name.endswith("_weekdays_raw") and not NEXA_WEEKDAY_CONTROLS:
-                    continue
-                if observe_weekday_word(
-                    self, device_id, value.name, value.value,
-                    base_topic=HA_BASE_TOPIC, max_slots=MAX_SLOTS,
-                ):
-                    continue
                 if not _should_publish_holding_state(
                     self,
                     device_id,
@@ -653,13 +577,6 @@ class Client:
                     LOG.exception("Could not publish holding state for %s setting %s; will retry", device_id, value.name)
                     continue
                 if publish_succeeded(result):
-                    if value.register_def.type == "select":
-                        LOG.info(
-                            "SELECT TRACE state %s/%s previous=%r reported=%r mqtt_state_published",
-                            _device_label(device_id), value.name,
-                            self._last_holding_state.get((device_id, value.name)),
-                            value.value,
-                        )
                     _should_publish_holding_state(self, device_id, value.name, value.value)
         except Exception as exc:
             LOG.error("HA: publish msg: %s", exc)
@@ -699,32 +616,12 @@ class Client:
             except (RuntimeError, OSError) as exc:
                 LOG.warning("Could not schedule config refresh for %s (%s); will retry on device activity", device_id, type(exc).__name__)
 
-    def __has_recent_device_activity(self, device_id: str) -> bool:
-        """Reuse the device's established availability timeout; no new polling."""
-        from grobro.ha.timer_runtime import effective_device_timeout
-
-        last_seen = self._device_last_seen.get(device_id)
-        return (
-            last_seen is not None
-            and 0 <= time.monotonic() - last_seen < effective_device_timeout(self, device_id)
-        )
-
     @guard_runtime
     def handle_source_ready(self) -> None:
         """Restart interrupted reads after the source broker acknowledges c/#."""
         self.__reset_config_read_state()
-        from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
-        invalidate_weekdays(self)
-        # An earlier NEO power read may have been lost with the source connection.
-        # Let the next live NEO telemetry retry it through the existing path.
-        from grobro.ha.neo_power_runtime import clear_neo_inverter_power_read_cache
-        clear_neo_inverter_power_read_cache(self)
-        # Stored metadata alone does not prove recent MQTT communication.
-        # NEO inverter-power switching is independent of device connectivity.
-        # Fresh device traffic triggers the regular automatic refresh later.
         for device_id in tuple(self._config_cache):
-            if self.__has_recent_device_activity(device_id):
-                self.__refresh_config_if_needed(device_id)
+            self.__refresh_config_if_needed(device_id)
 
     def __queue_all_config_reads(self, device_id: str, *, delay: float = 0.0) -> bool:
         """Queue the device's full config-register set using the standard read sequence."""
@@ -797,8 +694,6 @@ class Client:
         from grobro.ha.cleanup import clear_reconnect_caches
         clear_reconnect_caches(self)
 
-        from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
-        invalidate_weekdays(self)
         # Retained availability from an earlier HA/process session must not keep
         # stale values looking current. Fresh device traffic sets them online.
         self.__publish_offline_devices()
@@ -807,8 +702,7 @@ class Client:
         # same generic queue used by Read All. This includes Wi-Fi RSSI (R76)
         # without introducing any device-family-specific request.
         for known_device_id in tuple(self._config_cache):
-            if self.__has_recent_device_activity(known_device_id):
-                self.__refresh_config_if_needed(known_device_id)
+            self.__refresh_config_if_needed(known_device_id)
 
         from grobro.ha.neo_power_runtime import schedule_known_neo_state_probe
         schedule_known_neo_state_probe(self, delay=0.5)
@@ -829,31 +723,11 @@ class Client:
     @guard_runtime
     def __on_subscribe(self, client, userdata, mid, reason_codes, properties):
         if subscription_rejected(reason_codes):
-            # Local acceptance of subscribe() does not mean the broker granted
-            # it. Retry from the existing device-activity recovery path.
-            self._command_subscription_pending = True
             if not getattr(self, "_subscription_failure_logged", False):
                 LOG.error("Home Assistant MQTT broker rejected a subscription; check broker permissions")
             self._subscription_failure_logged = True
         else:
-            # Broker granted this subscription; local acceptance alone is
-            # not sufficient evidence of that outcome.
-            self._command_subscription_pending = False
             self._subscription_failure_logged = False
-
-    def __on_disconnect(self, client, userdata, disconnect_flags, reason_code, properties):
-        """Do not show devices online while the HA MQTT transport is down."""
-        with runtime_lock(self):
-            if getattr(self, "_stopped", False):
-                return
-            from grobro.ha.device_inventory import mark_all_devices_offline
-            mark_all_devices_offline()
-            # Reconnection will clear and rebuild publication caches.
-            self._bridge_online_pending = True
-            self._ha_mqtt_connected = False
-            from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
-            invalidate_weekdays(self)
-        LOG.warning("Home Assistant MQTT disconnected; device states will recover on reconnect")
 
     def __on_connect_fail(self, client, userdata):
         if self._stopped or getattr(self, "_connection_failure_logged", False):
@@ -867,16 +741,9 @@ class Client:
             if getattr(self, "_stopped", False):
                 return
             if getattr(reason_code, "is_failure", False):
-                # A rejected reconnect must never preserve a previous connected
-                # state or let queued publishes mark devices online.
-                self._ha_mqtt_connected = False
-                self._bridge_online_pending = True
-                from grobro.ha.device_inventory import mark_all_devices_offline
-                mark_all_devices_offline()
                 self.__on_connect_fail(client, userdata)
                 return
             self._connection_failure_logged = False
-            self._ha_mqtt_connected = True
             self.__publish_bridge_online()
             self.__recover_after_home_assistant_restart(client)
         LOG.info(
@@ -920,18 +787,6 @@ class Client:
             LOG.info("Ignoring command for unrecognized Growatt device %s", device_id)
             return
 
-        # Raw weekday words must never be directly writable through generic controls.
-        if model.is_family(device_id, "nexa") and cmd_name.endswith("_weekdays_raw"):
-            if action == "set" or not NEXA_WEEKDAY_CONTROLS:
-                return
-        if NEXA_WEEKDAY_CONTROLS and cmd_type == "switch" and action == "set":
-            from grobro.ha.nexa_weekday_runtime import handle_weekday_command
-            if handle_weekday_command(
-                self, device_id, cmd_name, msg.payload.decode().strip().upper(),
-                max_slots=MAX_SLOTS, retained=getattr(msg, "retain", False) is True,
-            ):
-                return
-
         # Buttons
         if cmd_type == "button":
             if cmd_name == "read_all":
@@ -951,8 +806,6 @@ class Client:
                 try:
                     # Send all modbus reads first
                     for name, register in known_registers.holding_registers.items():
-                        if name.endswith("_weekdays_raw") and not NEXA_WEEKDAY_CONTROLS:
-                            continue
                         if name.startswith("slot"):
                             try:
                                 if int(name[4]) > MAX_SLOTS:
@@ -1083,21 +936,6 @@ class Client:
                 )
             )
 
-            if not publish_succeeded(write_result):
-                LOG.warning(
-                    "%s: MQTT rejected the write for %s; skipping readback",
-                    _device_label(device_id),
-                    cmd_name,
-                )
-                return
-
-            if cmd_type == "select":
-                LOG.info(
-                    "SELECT TRACE command %s/%s register=%s requested=%r encoded=%s write_mqtt_accepted",
-                    _device_label(device_id), cmd_name, pos.register_no,
-                    raw_value, parsed_value,
-                )
-
             LOG.debug(
                 "Triggering read-after-write for Command %s register %s",
                 cmd_name,
@@ -1152,8 +990,6 @@ class Client:
 
     def __refresh_device_activity(self, device_id: str):
         """Record live traffic even when its availability publish fails."""
-        from grobro.ha.device_inventory import observe_device_activity
-        observe_device_activity(device_id)
         if getattr(self, "_command_subscription_pending", False):
             self.__subscribe_commands(self._client)
         try:
@@ -1221,61 +1057,31 @@ class Client:
             arm_timeout(effective_device_timeout(self, device_id), device_id)
 
     def __publish_availability(self, device_id: str, online: bool):
-        if not online:
-            from grobro.ha.nexa_weekday_runtime import invalidate_weekdays
-            invalidate_weekdays(self, device_id)
-        # Paho can accept an outgoing publish into a local queue while offline.
-        # Never turn a device card green until the broker reconnects.
-        if not getattr(self, "_ha_mqtt_connected", False):
-            return False
         if online and getattr(self, "_bridge_online_pending", False):
-            # Do not publish a device as online before bridge availability
-            # has been accepted by the MQTT client.
-            if not self.__publish_bridge_online():
-                return False
-
+            self.__publish_bridge_online()
         availability = self._last_availability
-        primary_changed = availability.get(device_id) is not online
-        if primary_changed:
-            LOG.debug("Set device %s availability: %s", device_id, online)
+        if availability.get(device_id) is online:
+            return False
+
+        LOG.debug("Set device %s availability: %s", device_id, online)
+        result = self._client.publish(
+            f"{HA_BASE_TOPIC}/grobro/{device_id}/availability",
+            "online" if online else "offline",
+            retain=True,
+        )
+        if not publish_succeeded(result):
+            return False
+        if AVAILABILITY_SENSOR:
             result = self._client.publish(
-                f"{HA_BASE_TOPIC}/grobro/{device_id}/availability",
-                "online" if online else "offline",
+                f"{HA_BASE_TOPIC}/grobro/{device_id}/online",
+                "ON" if online else "OFF",
                 retain=True,
             )
             if not publish_succeeded(result):
                 return False
 
-            # Track the primary device availability independently of the optional
-            # online entity. Do not republish it when only that entity needs retry.
-            availability[device_id] = online
-            if not online:
-                # The first live packet after an offline period must be
-                # published even when its values equal the old cached state.
-                from grobro.ha.performance import clear_device_publish_cache
-                clear_device_publish_cache(self, device_id)
-            from grobro.ha.device_inventory import observe_device_availability
-            observe_device_availability(device_id, online)
-            if not online and model.is_family(device_id, "neo"):
-                # Present the NEO inverter control as OFF, not unavailable.
-                # This only publishes a retained HA state; it never sends
-                # an inverter command to the physical device.
-                from grobro.ha.neo_power_runtime import _publish_retained_switch_state
-                _publish_retained_switch_state(self, device_id, "OFF")
-
-        if AVAILABILITY_SENSOR:
-            optional_cache = getattr(self, "_last_online_sensor", None)
-            if optional_cache is None:
-                optional_cache = self._last_online_sensor = {}
-            if optional_cache.get(device_id) is not online:
-                result = self._client.publish(
-                    f"{HA_BASE_TOPIC}/grobro/{device_id}/online",
-                    "ON" if online else "OFF",
-                    retain=True,
-                )
-                if publish_succeeded(result):
-                    optional_cache[device_id] = online
-        return primary_changed
+        availability[device_id] = online
+        return True
 
     def __detect_neo_pv_count(self, device_id: str, payload: dict) -> None:
         if not model.uses_dynamic_pv_count(device_id):
@@ -1310,12 +1116,6 @@ class Client:
             )
             return
         if effective_max_bat is None:
-            # Configuration can arrive before the first live measurement after
-            # a restart. Restore previously confirmed battery slots before
-            # building discovery, otherwise HA deletes Bat2/Bat3 entities.
-            if not isinstance(MAX_BAT, int) and device_id not in _MAX_BAT_CACHE:
-                from grobro.ha.sensor_cache import saved_max_bat
-                _MAX_BAT_CACHE[device_id] = saved_max_bat(self, device_id)
             effective_max_bat = _resolve_max_bat(device_id)
 
         signature = (
@@ -1339,7 +1139,6 @@ class Client:
             base_topic=HA_BASE_TOPIC, bridge_topic=self._bridge_topic(),
             effective_max_bat=effective_max_bat, pv_count=self._neo_pv_count.get(device_id),
             max_slots=MAX_SLOTS, device_timeout=DEVICE_TIMEOUT,
-            nexa_weekday_controls=NEXA_WEEKDAY_CONTROLS,
             availability_sensor=AVAILABILITY_SENSOR,
         )
 
@@ -1357,9 +1156,7 @@ class Client:
             "Home Assistant: updating entities for %s",
             _device_label(device_id),
         )
-        # Updating a retained device discovery payload is sufficient. Sending
-        # an empty payload first removes every component from the HA registry,
-        # breaking existing dashboards even if immediately republished.
+        self._publish_discovery_message(topic, "", retain=True)  # force HA to refresh
         result = self._publish_discovery_message(topic, payload_str, retain=True)
         if not publish_succeeded(result):
             return
@@ -1396,8 +1193,6 @@ class Client:
                 retain=True,
             ))
         for cmd_name, cmd in known_registers.holding_registers.items():
-            if cmd_name.endswith("_weekdays_raw"):
-                continue
             cmd_type = cmd.homeassistant.type
             results.append(self._publish_discovery_message(
                 f"{HA_BASE_TOPIC}/{cmd_type}/grobro/{device_id}_{cmd_name}/config",
@@ -1527,12 +1322,8 @@ class Client:
             # Arm before sending: a fast/synchronous response may already start
             # the next read and must not have its timer overwritten afterward.
             try:
-                # Wi-Fi RSSI is optional telemetry on all device families.
-                # A missing standalone R76 response must not block the common
-                # config queue for a full minute, regardless of device family.
-                read_timeout = 10 if register_no == 76 else 60
                 self.__start_config_read_timer(
-                    read_timeout, self.__config_read_timeout,
+                    60, self.__config_read_timeout,
                     self._config_read_timers, device_id, register_no,
                 )
             except Exception:
@@ -1558,26 +1349,14 @@ class Client:
             if inflight != register_no:
                 return
 
-            if register_no == 76:
-                LOG.info(
-                    "%s: no direct reply to Wi-Fi Signal Strength (register 76) within 10 seconds; "
-                    "a separately received or retained Wi-Fi value may still be displayed",
-                    _device_label(device_id),
-                )
-            else:
-                LOG.info(
-                    "%s: no direct reply to %s before timeout; continuing with next setting",
-                    _device_label(device_id),
-                    _config_register_label(device_id, register_no),
-                )
+            LOG.info(
+                "%s did not answer the Better GroBro request for %s; continuing with the next setting",
+                _device_label(device_id),
+                _config_register_label(device_id, register_no),
+            )
 
             self._config_read_inflight.pop(device_id, None)
             self._config_read_timers.pop(device_id, None)
-            # R76 is optional; a missing RSSI reply does not establish an outage.
-            if register_no != 76 and not self.__has_recent_device_activity(device_id):
-                self.__cancel_config_read_sequence(device_id)
-                LOG.info("%s: device inactive; remaining config reads cancelled", _device_label(device_id))
-                return
 
         # continue with next queued register
         self.__kickoff_next_config_read(device_id)

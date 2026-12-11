@@ -5,8 +5,6 @@ from __future__ import annotations
 import json
 import logging
 import os
-import tempfile
-import zipfile
 from http import HTTPStatus
 import threading
 import time
@@ -22,12 +20,10 @@ from grobro.ha.battery_position import (
     save_manual_assignments,
 )
 from grobro.ha.device_inventory import get_device_inventory
-from grobro.grobro.cloud_status import snapshot as cloud_status_snapshot
 from grobro.ha.supervisor_config import (
     SupervisorConfigError,
     get_addon_options,
     get_current_process_logs,
-    reset_process_log_view,
     save_addon_options,
     schedule_restart,
 )
@@ -141,12 +137,6 @@ _INDEX_HTML = r"""<!doctype html>
     .tabs button[data-tab="logs"]::before { content:"≡"; }
 
     .tab, #config-message { grid-column:2; grid-row:2; min-width:0; padding:10px 12px 12px; }
-    .cloud-leds { display:flex; flex-wrap:wrap; gap:18px; align-items:center; margin:0 0 12px; font-size:12px; color:var(--muted); }
-    .cloud-leds span { display:inline-flex; gap:6px; align-items:center; }
-    .cloud-led { display:inline-block; flex:none; width:9px; height:9px; border-radius:50%; background:#536575; box-shadow:0 0 0 1px #243e50; }
-    .cloud-led.ok { background:var(--ok); box-shadow:0 0 7px rgba(69,212,131,.55); }
-    .cloud-led.warn { background:var(--warning); }
-    .cloud-led.off { background:var(--danger); }
     .tab { display:none; align-self:start; }
     .tab.active { display:block; }
 
@@ -182,7 +172,6 @@ _INDEX_HTML = r"""<!doctype html>
     .header-title-row { display:flex; align-items:center; gap:8px; }
     .header-right { display:flex; align-items:center; gap:8px; }
     .compact-back { width:32px; min-width:32px; min-height:30px; padding:4px; font-size:15px; }
-    .dashboard-panel[hidden] { display:none; }
     .dashboard-panel {
       margin-top:10px; padding:12px;
       border:1px solid #19384f; border-radius:12px;
@@ -223,10 +212,6 @@ _INDEX_HTML = r"""<!doctype html>
     }
     .online-line { display:flex; align-items:center; gap:6px; margin-top:8px; color:#9ed3b1; font-size:12px; }
     .online-line::before { content:""; width:6px; height:6px; border-radius:50%; background:var(--ok); }
-    .online-line.status-stale { color:#e2bc79; }
-    .online-line.status-stale::before { background:#e2bc79; }
-    .online-line.status-offline,.online-line.status-unknown { color:#9ab0c0; }
-    .online-line.status-offline::before,.online-line.status-unknown::before { background:#718393; }
     .wifi-box {
       min-width:72px; width:72px; text-align:right; color:#afc2cf; font-size:11px;
     }
@@ -434,7 +419,7 @@ _INDEX_HTML = r"""<!doctype html>
       <div class="dashboard-section-title">
         <div>
           <h3>Batterien</h3>
-          <p class="muted">Bat1 ist die NOAH- oder NEXA-Hauptbatterie. Bat2–Bat4 sind die Erweiterungsbatterien.</p>
+          <p class="muted">Bat1 ist der NOAH Master, Bat2–Bat4 erscheinen je nach vorhandener Batterie.</p>
         </div>
       </div>
       <div id="overview-battery-cards" class="battery-cards">
@@ -484,7 +469,6 @@ _INDEX_HTML = r"""<!doctype html>
       <h2>Home Assistant</h2>
       <div class="grid">
         <div class="field"><label for="cfg-MAX_SLOTS">Zeitfenster</label><select id="cfg-MAX_SLOTS"><option>1</option><option>2</option><option>3</option><option>4</option><option>5</option><option>6</option><option>7</option><option>8</option><option>9</option></select><div class="help">Anzahl der Batterie-Zeitfenster in Home Assistant.</div></div>
-        <div class="field"><label>NEXA – Wochentage (experimentell)</label><div class="check"><input id="cfg-NEXA_WEEKDAY_CONTROLS" type="checkbox">Neue Wochentagsschalter aktivieren</div><div class="help">Nur für NEXA; standardmäßig deaktiviert. Erfordert Neustart des Add-ons.</div></div>
         <div class="field"><label for="cfg-DEVICE_TIMEOUT">Geräte-Timeout (Sekunden)</label><input id="cfg-DEVICE_TIMEOUT" type="number" min="1" step="1"><div class="help">Nach dieser Zeit ohne Telemetrie werden die Entities unavailable, bleiben aber in Home Assistant erhalten.</div></div>
         <div class="field"><label>Availability-Sensor</label><div class="check"><input id="cfg-AVAILABILITY_SENSOR" type="checkbox">Zusätzlichen Online-Sensor erzeugen</div></div>
         <div class="field"><label for="cfg-HA_BASE_TOPIC">HA Basis-Topic</label><input id="cfg-HA_BASE_TOPIC" type="text"></div>
@@ -522,11 +506,6 @@ _INDEX_HTML = r"""<!doctype html>
   <section id="tab-cloud" class="tab">
     <div class="card">
       <h2>Growatt Cloud</h2>
-      <div id="cloud-leds" class="cloud-leds" role="status" aria-live="off">
-        <span><i id="cloud-link-led" class="cloud-led"></i><b id="cloud-link-text">Verbindung: –</b></span>
-        <span><i id="cloud-tx-led" class="cloud-led"></i>TX</span>
-        <span><i id="cloud-rx-led" class="cloud-led"></i>RX</span>
-      </div>
       <div class="grid">
         <div class="field"><label>Cloud-Weiterleitung</label><div class="check"><input id="cfg-GROWATT_CLOUD" type="checkbox">Nachrichten zur/von der Growatt Cloud weiterleiten</div></div>
         <div class="field"><label>Konfigurationsfilter</label><div class="check"><input id="cfg-GROWATT_CLOUD_CONFIG_FILTER" type="checkbox">Ferninitiierte Konfigurationsnachrichten blockieren</div></div>
@@ -556,20 +535,11 @@ _INDEX_HTML = r"""<!doctype html>
       <div class="log-toolbar">
         <div>
           <h2>Protokoll</h2>
-          <div class="muted"><span>Protokoll seit:</span> <span id="log-started">–</span></div>
+          <div class="muted"><span>Seit Better-GroBro-Start:</span> <span id="log-started">–</span></div>
         </div>
-        <div class="actions">
-          <button id="log-refresh" type="button" class="secondary">Aktualisieren</button>
-          <button id="log-download" type="button" class="secondary">Protokoll herunterladen</button>
-          <button id="raw-dump-download" type="button" class="secondary">Raw MQTT Dump herunterladen</button>
-          <button id="raw-dump-archive-download" type="button" class="secondary">Raw MQTT Dump (alle Dateien) als ZIP</button>
-          <button id="cloud-traffic-download" type="button" class="secondary">Cloud-Kommunikation als ZIP</button>
-          <button id="debug-clear" type="button" class="secondary" style="color:var(--danger)">Debug-Dateien und Protokoll löschen</button>
-        </div>
+        <button id="log-refresh" type="button" class="secondary">Aktualisieren</button>
       </div>
       <p class="section-note">Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.</p>
-      <p class="section-note">Der Raw MQTT Dump enthält unveränderte Geräte-Nachrichten und kann vertrauliche Daten enthalten. Nur zur privaten Diagnose weitergeben.</p>
-      <div id="cloud-download-message" class="status" role="status" hidden></div>
       <pre id="log-output" class="log-output">Protokoll wird geladen…</pre>
     </div>
   </section>
@@ -599,11 +569,11 @@ const TEXTS={
     "TLS aktivieren":"Enable TLS","Home Assistant / Ziel-MQTT":"Home Assistant / target MQTT","Cloud-Weiterleitung":"Cloud forwarding",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Forward messages to/from Growatt Cloud","Konfigurationsfilter":"Configuration filter",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Block remotely initiated configuration messages","Log-Level":"Log level",
-    "Debug-Dateien und Protokoll löschen":"Clear debug files and log","Roh-Nachrichten speichern":"Store raw messages","Raw MQTT Dump aktivieren":"Enable raw MQTT dump","Dump-Verzeichnis":"Dump directory",
+    "Roh-Nachrichten speichern":"Store raw messages","Raw MQTT Dump aktivieren":"Enable raw MQTT dump","Dump-Verzeichnis":"Dump directory",
     "Register-Debug":"Register debug","Passiven Register-Debugger aktivieren":"Enable passive register debugger","Nur Änderungen":"Changes only",
     "Nach Erstwert nur Änderungen protokollieren":"After first value, log changes only","Maximales Register":"Maximum register",
     "Register-Debug-Verzeichnis":"Register debug directory","Nicht belegt":"Not occupied",
-    "Noch keine Batterie erkannt":"No battery detected yet","Protokoll seit:":"Since Better GroBro start:","Aktualisieren":"Refresh","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Only entries from the currently running Better GroBro process are shown. Older Supervisor logs remain hidden.","Protokoll wird geladen…":"Loading log…"
+    "Noch keine Batterie erkannt":"No battery detected yet","Seit Better-GroBro-Start:":"Since Better GroBro start:","Aktualisieren":"Refresh","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Only entries from the currently running Better GroBro process are shown. Older Supervisor logs remain hidden.","Protokoll wird geladen…":"Loading log…"
   },
   fr:{
     "Konfiguration und Batterie-Zuordnung":"Configuration et affectation des batteries","Zurück zum Add-on":"Retour à l'add-on",
@@ -623,11 +593,11 @@ const TEXTS={
     "TLS aktivieren":"Activer TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT cible","Cloud-Weiterleitung":"Transfert cloud",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Transférer les messages vers/depuis Growatt Cloud","Konfigurationsfilter":"Filtre de configuration",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Bloquer les changements de configuration distants","Log-Level":"Niveau de journal",
-    "Debug-Dateien und Protokoll löschen":"Effacer les fichiers de débogage et le journal","Roh-Nachrichten speichern":"Enregistrer les messages bruts","Raw MQTT Dump aktivieren":"Activer le dump MQTT brut","Dump-Verzeichnis":"Répertoire du dump",
+    "Roh-Nachrichten speichern":"Enregistrer les messages bruts","Raw MQTT Dump aktivieren":"Activer le dump MQTT brut","Dump-Verzeichnis":"Répertoire du dump",
     "Register-Debug":"Débogage registres","Passiven Register-Debugger aktivieren":"Activer le débogueur passif des registres","Nur Änderungen":"Modifications uniquement",
     "Nach Erstwert nur Änderungen protokollieren":"Après la première valeur, journaliser uniquement les changements","Maximales Register":"Registre maximal",
     "Register-Debug-Verzeichnis":"Répertoire de débogage des registres",
-    "Nicht belegt":"Non occupé","Noch keine Batterie erkannt":"Aucune batterie détectée","Protokoll seit:":"Depuis le démarrage de Better GroBro :","Aktualisieren":"Actualiser","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Seules les entrées du processus Better GroBro actuellement en cours sont affichées. Les anciens journaux Supervisor restent masqués.","Protokoll wird geladen…":"Chargement du journal…"
+    "Nicht belegt":"Non occupé","Noch keine Batterie erkannt":"Aucune batterie détectée","Seit Better-GroBro-Start:":"Depuis le démarrage de Better GroBro :","Aktualisieren":"Actualiser","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Seules les entrées du processus Better GroBro actuellement en cours sont affichées. Les anciens journaux Supervisor restent masqués.","Protokoll wird geladen…":"Chargement du journal…"
   },
   es:{
     "Konfiguration und Batterie-Zuordnung":"Configuración y asignación de baterías","Zurück zum Add-on":"Volver al complemento",
@@ -646,7 +616,7 @@ const TEXTS={
     "TLS aktivieren":"Activar TLS","Home Assistant / Ziel-MQTT":"Home Assistant / MQTT destino","Cloud-Weiterleitung":"Reenvío a la nube",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Reenviar mensajes hacia/desde Growatt Cloud","Konfigurationsfilter":"Filtro de configuración",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Bloquear cambios de configuración remotos","Log-Level":"Nivel de registro",
-    "Debug-Dateien und Protokoll löschen":"Borrar archivos de depuración y registro","Roh-Nachrichten speichern":"Guardar mensajes sin procesar","Raw MQTT Dump aktivieren":"Activar volcado MQTT","Dump-Verzeichnis":"Directorio de volcado",
+    "Roh-Nachrichten speichern":"Guardar mensajes sin procesar","Raw MQTT Dump aktivieren":"Activar volcado MQTT","Dump-Verzeichnis":"Directorio de volcado",
     "Register-Debug":"Depuración de registros","Passiven Register-Debugger aktivieren":"Activar depurador pasivo de registros","Nur Änderungen":"Solo cambios",
     "Nach Erstwert nur Änderungen protokollieren":"Tras el primer valor, registrar solo cambios","Maximales Register":"Registro máximo",
     "Register-Debug-Verzeichnis":"Directorio de depuración de registros","Nicht belegt":"No ocupado",
@@ -669,11 +639,11 @@ const TEXTS={
     "TLS aktivieren":"TLS inschakelen","Home Assistant / Ziel-MQTT":"Home Assistant / doel-MQTT","Cloud-Weiterleitung":"Cloud-doorsturen",
     "Nachrichten zur/von der Growatt Cloud weiterleiten":"Berichten naar/van Growatt Cloud doorsturen","Konfigurationsfilter":"Configuratiefilter",
     "Ferninitiierte Konfigurationsnachrichten blockieren":"Op afstand gestarte configuratieberichten blokkeren","Log-Level":"Logniveau",
-    "Debug-Dateien und Protokoll löschen":"Debugbestanden en log wissen","Roh-Nachrichten speichern":"Ruwe berichten opslaan","Raw MQTT Dump aktivieren":"Ruwe MQTT-dump inschakelen","Dump-Verzeichnis":"Dumpmap",
+    "Roh-Nachrichten speichern":"Ruwe berichten opslaan","Raw MQTT Dump aktivieren":"Ruwe MQTT-dump inschakelen","Dump-Verzeichnis":"Dumpmap",
     "Register-Debug":"Registerdebug","Passiven Register-Debugger aktivieren":"Passieve registerdebugger inschakelen","Nur Änderungen":"Alleen wijzigingen",
     "Nach Erstwert nur Änderungen protokollieren":"Na de eerste waarde alleen wijzigingen loggen","Maximales Register":"Maximaal register",
     "Register-Debug-Verzeichnis":"Registerdebugmap","Nicht belegt":"Niet bezet",
-    "Noch keine Batterie erkannt":"Nog geen batterij gedetecteerd","Protokoll seit:":"Sinds start van Better GroBro:","Aktualisieren":"Vernieuwen","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Alleen vermeldingen van het huidige Better GroBro-proces worden weergegeven. Oudere Supervisor-logboeken blijven verborgen.","Protokoll wird geladen…":"Logboek wordt geladen…"
+    "Noch keine Batterie erkannt":"Nog geen batterij gedetecteerd","Seit Better-GroBro-Start:":"Sinds start van Better GroBro:","Aktualisieren":"Vernieuwen","Es werden nur Einträge des aktuell laufenden Better-GroBro-Prozesses angezeigt. Ältere Supervisor-Protokolle bleiben ausgeblendet.":"Alleen vermeldingen van het huidige Better GroBro-proces worden weergegeven. Oudere Supervisor-logboeken blijven verborgen.","Protokoll wird geladen…":"Logboek wordt geladen…"
   }
 };
 function t(text){return (TEXTS[currentLang]&&TEXTS[currentLang][text])||text;}
@@ -725,10 +695,10 @@ const CONFIG_KEYS=[
 "MQTT_CLIENT_SUFFIX","HA_BASE_TOPIC","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER","LOG_LEVEL",
 "DUMP_MESSAGES","DUMP_DIR","REGISTER_DEBUG","REGISTER_DEBUG_DIR","REGISTER_DEBUG_MAX_REGISTER",
 "REGISTER_DEBUG_CHANGES_ONLY","DEVICE_TIMEOUT","MAX_SLOTS","MAX_BAT",
-"AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION","NEXA_WEEKDAY_CONTROLS"];
+"AVAILABILITY_SENSOR","TZ","KEEP_BATTERY_POSITION"];
 const BOOL_KEYS=new Set(["SOURCE_MQTT_TLS","TARGET_MQTT_TLS","GROWATT_CLOUD","GROWATT_CLOUD_CONFIG_FILTER",
 "DUMP_MESSAGES","REGISTER_DEBUG","REGISTER_DEBUG_CHANGES_ONLY",
-"AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION","NEXA_WEEKDAY_CONTROLS"]);
+"AVAILABILITY_SENSOR","KEEP_BATTERY_POSITION"]);
 const INT_KEYS=new Set(["SOURCE_MQTT_PORT","TARGET_MQTT_PORT","REGISTER_DEBUG_MAX_REGISTER","DEVICE_TIMEOUT","MAX_SLOTS"]);
 
 function apiUrl(suffix){const path=window.location.pathname.replace(/\/+$/,"");return path+"/"+suffix.replace(/^\/+/, "");}
@@ -744,7 +714,6 @@ function activateTab(name){
     loadLogs().catch(showError);
     logTimer=setInterval(()=>loadLogs().catch(()=>{}),5000);
   }
-  if(name==="cloud")loadCloudStatus().catch(()=>{});
 }
 document.querySelectorAll("[data-tab]").forEach(b=>b.addEventListener("click",()=>activateTab(b.dataset.tab)));
 document.getElementById("back-top").addEventListener("click",goBackToAddon);
@@ -761,10 +730,6 @@ function configuredBatteryCount(device){
   for(const item of detected){
     const slot=Number(item.physical_slot);
     if(Number.isInteger(slot))highest=Math.max(highest,Math.min(4,slot));
-  }
-  for(const slot of [2,3,4]){
-    const manual=device?.manual?.[String(slot)];
-    if(device?.automatic?.[String(slot)] || (manual && manual!==AUTO)) highest=Math.max(highest,slot);
   }
   return highest;
 }
@@ -791,19 +756,14 @@ function renderOverviewDevices(){
     const name=document.createElement("strong");name.textContent=item.display_name||"UNKNOWN";
     const serial=document.createElement("div");serial.className="device-serial";serial.textContent=item.device_id||"";
     const online=document.createElement("div");online.className="online-line";
-    const status=item.connection_status==="online"?"online":"offline";
-    online.classList.add("status-"+status);
-    online.textContent=status==="online"
-      ? l({de:"Online",en:"Online",fr:"En ligne",es:"En línea",nl:"Online"})
-      : l({de:"Offline",en:"Offline",fr:"Hors ligne",es:"Desconectado",nl:"Offline"});
+    online.textContent=l({de:"Live erkannt",en:"Detected live",fr:"Détecté en direct",es:"Detectado en vivo",nl:"Live gedetecteerd"});
     body.append(name,serial,online);
 
     const wifi=document.createElement("div");wifi.className="wifi-box";
     const bars=document.createElement("div");bars.className="wifi-bars";
     const rawSignalValue=item.wifi_signal_strength ?? item.wifi_signal ?? null;
     const rawSignal=Number(rawSignalValue);
-    // A cached RSSI does not prove connectivity after telemetry stops.
-    const dbm=(status==="online" && Number.isFinite(rawSignal) && rawSignal<0 && rawSignal>=-120)?rawSignal:NaN;
+    const dbm=(Number.isFinite(rawSignal) && rawSignal<0 && rawSignal>=-120)?rawSignal:NaN;
     let level=0;
     if(Number.isFinite(dbm)){
       level=dbm>=-55?4:dbm>=-65?3:dbm>=-75?2:1;
@@ -830,10 +790,10 @@ function renderOverviewBatteries(){
   const host=document.getElementById("overview-battery-cards");host.replaceChildren();
   const inventory=(batteryState&&Array.isArray(batteryState.inventory))?batteryState.inventory:[];
   const positionDevices=(batteryState&&Array.isArray(batteryState.devices))?batteryState.devices:[];
-  const batteryDevices=inventory.filter(item=>["noah","nexa"].includes(String(item.family||"").toLowerCase()));
+  const noahDevices=inventory.filter(item=>String(item.family||"").toLowerCase()==="noah");
   let count=0;
 
-  for(const item of batteryDevices){
+  for(const item of noahDevices){
     const positionDevice=positionDevices.find(device=>device.device_id===item.device_id)||{
       device_id:item.device_id,detected:[],automatic:{},manual:{}
     };
@@ -858,7 +818,7 @@ function renderOverviewBatteries(){
       title.textContent="Bat "+slot;
 
       const serialLine=document.createElement("div");serialLine.className="muted";
-      serialLine.textContent=serial||(slot===1?item.device_id:"–");
+      serialLine.textContent=serial||item.device_id;
 
       const assignment=document.createElement("div");assignment.className="battery-assignment";
       if(slot===1){
@@ -878,56 +838,23 @@ function renderOverviewBatteries(){
       const value=document.createElement("div");value.className="battery-value";
       value.textContent=soc===null?"–":Math.round(soc)+"%";
       const detail=document.createElement("small");
-      const cachedMinutes=battery.soc_cached_minutes ?? battery.temperature_cached_minutes;
-      detail.textContent=cachedMinutes!==undefined&&cachedMinutes!==null
-        ? l({de:"Letzter Wert vor",en:"Last reading",fr:"Dernière mesure",es:"Última lectura",nl:"Laatste meting"})+" "+Math.round(cachedMinutes)+" min"
-        : battery.temperature===undefined||battery.temperature===null
-          ? l({de:"Live SoC",en:"Live SoC",fr:"SoC en direct",es:"SoC en vivo",nl:"Live SoC"})
-          : Number(battery.temperature).toFixed(1)+" °C";
+      detail.textContent=battery.temperature===undefined||battery.temperature===null
+        ? l({de:"Live SoC",en:"Live SoC",fr:"SoC en direct",es:"SoC en vivo",nl:"Live SoC"})
+        : Number(battery.temperature).toFixed(1)+" °C";
       value.appendChild(detail);
 
       card.append(icon,body,value);host.appendChild(card);
-    }
-
-    // Show currently stored energy alongside the existing batteries with
-    // exactly the same battery-card and battery-icon components.
-    const energy=Number(item.battery_stored_energy_kwh);
-    if(item.battery_stored_energy_kwh!==null &&
-       item.battery_stored_energy_kwh!==undefined &&
-       item.battery_stored_energy_kwh!=="" &&
-       Number.isFinite(energy) && energy>=0){
-      const soc=clampSoc(item.tot_bat_soc_pct);
-      const card=document.createElement("div");card.className="battery-card";
-      const icon=document.createElement("div");icon.className="battery-icon";
-      const fill=document.createElement("span");fill.className="battery-fill";
-      fill.style.height=(soc===null?0:soc)+"%";icon.appendChild(fill);
-
-      const body=document.createElement("div");
-      const title=document.createElement("strong");
-      title.textContent=l({de:"Gesamt",en:"Total",fr:"Total",es:"Total",nl:"Totaal"});
-      const serialLine=document.createElement("div");serialLine.className="muted";
-      serialLine.textContent=item.device_id||"";
-      const assignment=document.createElement("div");assignment.className="battery-assignment";
-      assignment.textContent=l({de:"Aktuell gespeichert",en:"Currently stored",fr:"Énergie stockée",es:"Energía almacenada",nl:"Momenteel opgeslagen"});
-      body.append(title,serialLine,assignment);
-
-      const value=document.createElement("div");value.className="battery-value";
-      value.textContent=energy.toLocaleString(undefined,{minimumFractionDigits:2,maximumFractionDigits:2});
-      const unit=document.createElement("small");unit.textContent="kWh";
-      value.appendChild(unit);
-      card.append(icon,body,value);host.appendChild(card);
-      count++;
     }
   }
 
   if(!count){
     const empty=document.createElement("div");empty.className="overview-empty";
     empty.textContent=l({
-      de:"Noch keine NOAH- oder NEXA-Batteriedaten empfangen. Bat1 ist die Hauptbatterie; Bat2 bis Bat4 sind Erweiterungsbatterien.",
-      en:"No NOAH or NEXA battery telemetry received yet. Bat1 is the master battery; Bat2 to Bat4 are expansion batteries.",
-      fr:"Aucune télémétrie de batterie NOAH ou NEXA reçue. Bat1 est la batterie principale ; Bat2 à Bat4 sont les extensions.",
-      es:"Aún no se recibió telemetría de batería NOAH o NEXA. Bat1 es la batería principal; Bat2 a Bat4 son las extensiones.",
-      nl:"Nog geen NOAH- of NEXA-batterijtelemetrie ontvangen. Bat1 is de hoofdbatterij; Bat2 tot Bat4 zijn uitbreidingsbatterijen."
+      de:"Noch keine NOAH-Batteriedaten empfangen. Bat1 ist der NOAH Master; Bat2 bis Bat4 erscheinen automatisch, sobald sie vorhanden sind.",
+      en:"No NOAH battery telemetry received yet. Bat1 is the NOAH master; Bat2 to Bat4 appear automatically when present.",
+      fr:"Aucune télémétrie de batterie NOAH reçue. Bat1 est le maître NOAH ; Bat2 à Bat4 apparaissent automatiquement lorsqu'elles sont présentes.",
+      es:"Aún no se recibió telemetría de batería NOAH. Bat1 es el maestro NOAH; Bat2 a Bat4 aparecen automáticamente cuando están presentes.",
+      nl:"Nog geen NOAH-batterijtelemetrie ontvangen. Bat1 is de NOAH-master; Bat2 tot Bat4 verschijnen automatisch zodra ze aanwezig zijn."
     });
     host.appendChild(empty);
   }
@@ -1012,23 +939,6 @@ function collectConfigChanges(){
   const changes={};for(const [key,value] of Object.entries(collectConfig()))if(value!==configBaseline[key])changes[key]=value;
   return changes;
 }
-async function loadCloudStatus(){
-  const r=await fetch(apiUrl("api/cloud-status"),{cache:"no-store"});
-  if(!r.ok)throw new Error("Cloud status unavailable");
-  const state=await r.json();
-  const link=document.getElementById("cloud-link-led");
-  const title=document.getElementById("cloud-link-text");
-  const states={
-    connected:l({de:"Verbunden",en:"Connected",fr:"Connecté",es:"Conectado",nl:"Verbonden"}),
-    partial:l({de:"Teilweise verbunden",en:"Partially connected",fr:"Partiellement connecté",es:"Conexión parcial",nl:"Gedeeltelijk verbonden"}),
-    disconnected:l({de:"Getrennt",en:"Disconnected",fr:"Déconnecté",es:"Desconectado",nl:"Verbroken"}),
-    disabled:l({de:"Ausgeschaltet",en:"Disabled",fr:"Désactivé",es:"Desactivado",nl:"Uitgeschakeld"})
-  };
-  link.className="cloud-led"+(state.status==="connected"?" ok":state.status==="partial"?" warn":state.status==="disconnected"?" off":"");
-  title.textContent=states[state.status]||"–";
-  document.getElementById("cloud-tx-led").className="cloud-led"+(state.tx?" ok":"");
-  document.getElementById("cloud-rx-led").className="cloud-led"+(state.rx?" ok":"");
-}
 async function loadConfig(){
   const r=await fetch(apiUrl("api/config"),{cache:"no-store"});const out=await r.json();if(!r.ok)throw new Error(out.error||"Konfiguration konnte nicht geladen werden");
   configState=out;
@@ -1057,111 +967,6 @@ logOutput.addEventListener("scroll",()=>{
   logFollowTail=logOutput.scrollHeight-logOutput.scrollTop-logOutput.clientHeight<20;
 });
 
-async function downloadLogs(){
-  const button=document.getElementById("log-download");
-  button.disabled=true;
-  try{
-    const response=await fetch(apiUrl("api/logs"),{cache:"no-store"});
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||"Protokoll konnte nicht geladen werden");
-    if(!data.marker_found)throw new Error(l({de:"Für diesen Start sind noch keine Protokolleinträge verfügbar.",en:"No log entries are available for this session yet.",fr:"Aucune entrée de journal disponible pour cette session.",es:"Todavía no hay registros de esta sesión.",nl:"Nog geen logboekvermeldingen beschikbaar voor deze sessie."}));
-    const timestamp=new Date().toISOString().replace(/[:.]/g,"-");
-    const file=new Blob([data.logs||""],{type:"text/plain;charset=utf-8"});
-    const href=URL.createObjectURL(file);
-    const anchor=document.createElement("a");
-    anchor.href=href;
-    anchor.download="Better-GroBro-Protokoll-"+timestamp+".txt";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(()=>URL.revokeObjectURL(href),1000);
-  }finally{
-    button.disabled=false;
-  }
-}
-async function downloadRawDump(){
-  const button=document.getElementById("raw-dump-download");
-  button.disabled=true;
-  try{
-    const response=await fetch(apiUrl("api/raw-dump"),{cache:"no-store"});
-    if(!response.ok){
-      let message=l({de:"Raw MQTT Dump nicht verfügbar. Bitte unter Diagnose aktivieren und auf neue Nachrichten warten.",en:"Raw MQTT dump unavailable. Enable it in Diagnostics and wait for messages."});
-      try{const data=await response.json();if(data.error)message=data.error;}catch(_error){}
-      throw new Error(message);
-    }
-    const file=await response.blob();
-    const href=URL.createObjectURL(file);
-    const anchor=document.createElement("a");
-    anchor.href=href;
-    anchor.download="Better-GroBro-Raw-MQTT-"+new Date().toISOString().replace(/[:.]/g,"-")+".jsonl";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(()=>URL.revokeObjectURL(href),1000);
-  }finally{
-    button.disabled=false;
-  }
-}
-async function downloadRawDumpArchive(){
-  const button=document.getElementById("raw-dump-archive-download");
-  button.disabled=true;
-  try{
-    const response=await fetch(apiUrl("api/raw-dump-archive"),{cache:"no-store"});
-    if(!response.ok){
-      let message=l({de:"Kein Raw MQTT Dump vorhanden.",en:"No raw MQTT dump available."});
-      try{const data=await response.json();if(data.error)message=data.error;}catch(_error){}
-      throw new Error(message);
-    }
-    const file=await response.blob();
-    const href=URL.createObjectURL(file);
-    const anchor=document.createElement("a");
-    anchor.href=href;
-    anchor.download="Better-GroBro-Raw-MQTT-Archiv-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(()=>URL.revokeObjectURL(href),1000);
-  }finally{
-    button.disabled=false;
-  }
-}
-async function downloadCloudTraffic(){
-  const button=document.getElementById("cloud-traffic-download");
-  button.disabled=true;
-  try{
-    const response=await fetch(apiUrl("api/cloud-traffic"),{cache:"no-store"});
-    if(!response.ok){
-      let message=l({de:"Keine NOAH-Aufzeichnung vorhanden. Bitte den passiven Register-Debugger unter Diagnose aktivieren.",en:"No NOAH capture available. Enable the passive register debugger in Diagnostics."});
-      try{const data=await response.json();if(data.error)message=data.error;}catch(_error){}
-      throw new Error(message);
-    }
-    const file=await response.blob();
-    const href=URL.createObjectURL(file);
-    const anchor=document.createElement("a");
-    anchor.href=href;
-    anchor.download="Better-GroBro-Cloud-Kommunikation-"+new Date().toISOString().replace(/[:.]/g,"-")+".zip";
-    document.body.append(anchor);
-    anchor.click();
-    anchor.remove();
-    setTimeout(()=>URL.revokeObjectURL(href),1000);
-  }finally{
-    button.disabled=false;
-  }
-}
-async function clearDebugFiles(){
-  const button=document.getElementById("debug-clear");
-  if(!window.confirm(l({de:"Alle Debug-Aufzeichnungen löschen und das angezeigte Protokoll zurücksetzen?",en:"Delete all diagnostic captures and reset the displayed log?",fr:"Supprimer les captures de diagnostic et réinitialiser le journal affiché ?",es:"¿Eliminar las capturas de diagnóstico y restablecer el registro mostrado?",nl:"Alle diagnosebestanden wissen en het weergegeven logboek resetten?"})))return;
-  button.disabled=true;
-  try{
-    const response=await fetch(apiUrl("api/debug-clear"),{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({confirm:true})});
-    const result=await response.json();
-    if(!response.ok)throw new Error(result.error||"Debug cleanup failed");
-    logLastText=null;
-    logOutput.textContent="";
-    document.getElementById("log-started").textContent=new Date(result.started_at).toLocaleString();
-    showMessage("cloud-download-message",l({de:"Gelöschte Dateien: ",en:"Deleted files: ",fr:"Fichiers supprimés : ",es:"Archivos eliminados: ",nl:"Verwijderde bestanden: "})+result.deleted,"ok");
-  }finally{button.disabled=false;}
-}
 async function loadLogs(){
   const output=logOutput;
   const r=await fetch(apiUrl("api/logs"),{cache:"no-store"});
@@ -1184,17 +989,8 @@ async function loadLogs(){
   }
 }
 document.getElementById("log-refresh").addEventListener("click",()=>loadLogs().catch(showError));
-document.getElementById("log-download").addEventListener("click",()=>downloadLogs().catch(showError));
-document.getElementById("raw-dump-download").addEventListener("click",()=>downloadRawDump().catch(showError));
-document.getElementById("raw-dump-archive-download").addEventListener("click",()=>downloadRawDumpArchive().catch(showError));
-document.getElementById("cloud-traffic-download").addEventListener("click",()=>{document.getElementById("cloud-download-message").hidden=true;downloadCloudTraffic().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error"));});
-document.getElementById("debug-clear").addEventListener("click",()=>clearDebugFiles().catch(error=>showMessage("cloud-download-message",error.message||String(error),"error")));
 function showError(error){showMessage("config-message",error.message||String(error),"error");}
 loadConfig().then(loadBatteries).then(loadOverviewLogs).catch(showError);
-setInterval(()=>{
-  const cloud=document.getElementById("tab-cloud");
-  if(cloud&&cloud.classList.contains("active"))loadCloudStatus().catch(()=>{});
-},1000);
 setInterval(()=>{
   const overview=document.getElementById("tab-overview");
   if(overview&&overview.classList.contains("active")){
@@ -1269,186 +1065,6 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def _send_raw_dump(self) -> None:
-        """Download only the configured raw MQTT dump, never an arbitrary path."""
-        try:
-            options = get_addon_options()["options"]
-            dump_dir = str(options.get("DUMP_DIR") or "/share/GroBro/dump")
-        except (SupervisorConfigError, KeyError, TypeError, ValueError):
-            self._send_json({"error": "Dump-Konfiguration konnte nicht geladen werden"}, HTTPStatus.BAD_GATEWAY)
-            return
-
-        root = os.path.realpath(dump_dir)
-        path = os.path.realpath(os.path.join(root, "messages.jsonl"))
-        if os.path.commonpath((root, path)) != root or not os.path.isfile(path):
-            self._send_json({"error": "Noch kein Raw MQTT Dump vorhanden"}, HTTPStatus.NOT_FOUND)
-            return
-
-        headers_sent = False
-        try:
-            with open(path, "rb") as source:
-                length = os.fstat(source.fileno()).st_size
-                if length <= 0:
-                    self._send_json({"error": "Raw MQTT Dump ist noch leer"}, HTTPStatus.NOT_FOUND)
-                    return
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "application/x-ndjson")
-                self.send_header("Content-Disposition", 'attachment; filename="Better-GroBro-Raw-MQTT.jsonl"')
-                self.send_header("Content-Length", str(length))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                headers_sent = True
-                remaining = length
-                while remaining:
-                    chunk = source.read(min(65536, remaining))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    remaining -= len(chunk)
-        except OSError as exc:
-            LOG.warning("Could not read raw MQTT dump (%s)", type(exc).__name__)
-            if headers_sent:
-                self.close_connection = True
-            else:
-                self._send_json({"error": "Raw MQTT Dump konnte nicht gelesen werden"}, HTTPStatus.BAD_GATEWAY)
-
-    def _send_raw_dump_archive(self) -> None:
-        """Export the current JSONL and its three rotation backups as one ZIP."""
-        try:
-            options = get_addon_options()["options"]
-            root = os.path.realpath(str(options.get("DUMP_DIR") or "/share/GroBro/dump"))
-        except (SupervisorConfigError, KeyError, TypeError, ValueError):
-            self._send_json({"error": "Dump-Konfiguration konnte nicht geladen werden"}, HTTPStatus.BAD_GATEWAY)
-            return
-
-        names = ("messages.jsonl.3", "messages.jsonl.2", "messages.jsonl.1", "messages.jsonl")
-        paths = []
-        for name in names:
-            path = os.path.realpath(os.path.join(root, name))
-            if os.path.commonpath((root, path)) != root:
-                continue
-            if os.path.isfile(path):
-                paths.append((name, path))
-        if not paths:
-            self._send_json({"error": "Noch kein Raw MQTT Dump vorhanden"}, HTTPStatus.NOT_FOUND)
-            return
-
-        headers_sent = False
-        try:
-            # Disk-backed temporary file: no 40 MB HTTP/ZIP payload in RAM.
-            with tempfile.TemporaryFile() as archive:
-                archived_files = 0
-                with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zipped:
-                    for name, path in paths:
-                        try:
-                            with open(path, "rb") as source, zipped.open(name, "w") as target:
-                                # Keep the snapshot to the size observed at open.
-                                remaining = os.fstat(source.fileno()).st_size
-                                while remaining:
-                                    block = source.read(min(65536, remaining))
-                                    if not block:
-                                        break
-                                    target.write(block)
-                                    remaining -= len(block)
-                            archived_files += 1
-                        except FileNotFoundError:
-                            # Rotation can remove an older backup between the
-                            # directory scan and opening the file.
-                            LOG.info("Raw MQTT dump segment rotated during ZIP export: %s", name)
-                if not archived_files:
-                    self._send_json({"error": "Noch kein Raw MQTT Dump vorhanden"}, HTTPStatus.NOT_FOUND)
-                    return
-                length = archive.tell()
-                archive.seek(0)
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", 'attachment; filename="Better-GroBro-Raw-MQTT-Archiv.zip"')
-                self.send_header("Content-Length", str(length))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                headers_sent = True
-                while True:
-                    chunk = archive.read(65536)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-        except OSError as exc:
-            LOG.warning("Could not export raw MQTT dump archive (%s)", type(exc).__name__)
-            if headers_sent:
-                self.close_connection = True
-            else:
-                self._send_json({"error": "Raw MQTT Dump-Archiv konnte nicht erstellt werden"}, HTTPStatus.BAD_GATEWAY)
-
-    def _send_cloud_traffic(self) -> None:
-        """Export passive NOAH traffic and its rotation backups as one ZIP."""
-        try:
-            options = get_addon_options()["options"]
-            root = os.path.realpath(str(options.get("REGISTER_DEBUG_DIR") or "/share/GroBro/register_debug"))
-        except (SupervisorConfigError, KeyError, TypeError, ValueError):
-            self._send_json({"error": "Register-Debug-Konfiguration konnte nicht geladen werden"}, HTTPStatus.BAD_GATEWAY)
-            return
-
-        names = ("noah_mqtt_traffic.jsonl.3", "noah_mqtt_traffic.jsonl.2", "noah_mqtt_traffic.jsonl.1", "noah_mqtt_traffic.jsonl")
-        paths = []
-        for name in names:
-            path = os.path.realpath(os.path.join(root, name))
-            if os.path.commonpath((root, path)) != root:
-                continue
-            if os.path.isfile(path):
-                paths.append((name, path))
-        if not paths:
-            self._send_json({"error": "Noch keine NOAH-Aufzeichnung vorhanden. Passiven Register-Debugger unter Diagnose aktivieren."}, HTTPStatus.NOT_FOUND)
-            return
-
-        headers_sent = False
-        try:
-            # Disk-backed temporary file: no 40 MB HTTP/ZIP payload in RAM.
-            with tempfile.TemporaryFile() as archive:
-                archived_files = 0
-                with zipfile.ZipFile(archive, mode="w", compression=zipfile.ZIP_DEFLATED, compresslevel=1) as zipped:
-                    for name, path in paths:
-                        try:
-                            with open(path, "rb") as source, zipped.open(name, "w") as target:
-                                # Keep the snapshot to the size observed at open.
-                                remaining = os.fstat(source.fileno()).st_size
-                                while remaining:
-                                    block = source.read(min(65536, remaining))
-                                    if not block:
-                                        break
-                                    target.write(block)
-                                    remaining -= len(block)
-                            archived_files += 1
-                        except FileNotFoundError:
-                            # Rotation can remove an older backup between the
-                            # directory scan and opening the file.
-                            LOG.info("NOAH capture segment rotated during ZIP export: %s", name)
-                if not archived_files:
-                    self._send_json({"error": "Noch keine NOAH-Aufzeichnung vorhanden. Passiven Register-Debugger unter Diagnose aktivieren."}, HTTPStatus.NOT_FOUND)
-                    return
-                length = archive.tell()
-                archive.seek(0)
-                self.send_response(HTTPStatus.OK)
-                self.send_header("Content-Type", "application/zip")
-                self.send_header("Content-Disposition", 'attachment; filename="Better-GroBro-Cloud-Kommunikation.zip"')
-                self.send_header("Content-Length", str(length))
-                self.send_header("Cache-Control", "no-store")
-                self.send_header("X-Content-Type-Options", "nosniff")
-                self.end_headers()
-                headers_sent = True
-                while True:
-                    chunk = archive.read(65536)
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-        except OSError as exc:
-            LOG.warning("Could not export NOAH traffic archive (%s)", type(exc).__name__)
-            if headers_sent:
-                self.close_connection = True
-            else:
-                self._send_json({"error": "NOAH-Kommunikationsarchiv konnte nicht erstellt werden"}, HTTPStatus.BAD_GATEWAY)
-
     def _send_json(self, payload: object, status: HTTPStatus = HTTPStatus.OK) -> None:
         body = json.dumps(payload, separators=(",", ":")).encode()
         self._send_body(body, "application/json; charset=utf-8", status)
@@ -1467,10 +1083,6 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         if self._reject_untrusted_client():
             return
         path = urlsplit(self.path).path.rstrip("/")
-        if path.endswith("/api/cloud-status"):
-            from grobro.grobro.client import _current_cloud_policy
-            self._send_json(cloud_status_snapshot(enabled=_current_cloud_policy().enabled))
-            return
         if path.endswith("/api/state"):
             state = load_battery_ui_state()
             state["inventory"] = get_device_inventory()
@@ -1487,15 +1099,6 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
                 self._send_json(get_current_process_logs())
             except SupervisorConfigError as exc:
                 self._send_json({"error": str(exc)}, HTTPStatus.BAD_GATEWAY)
-            return
-        if path.endswith("/api/cloud-traffic"):
-            self._send_cloud_traffic()
-            return
-        if path.endswith("/api/raw-dump-archive"):
-            self._send_raw_dump_archive()
-            return
-        if path.endswith("/api/raw-dump"):
-            self._send_raw_dump()
             return
         if path in {"", "/"} or "/api/hassio_ingress/" in path:
             self._send_html()
@@ -1548,22 +1151,6 @@ class BatteryIngressHandler(BaseHTTPRequestHandler):
         path = urlsplit(self.path).path.rstrip("/")
         payload = self._read_json_body()
         if payload is None:
-            return
-
-        if path.endswith("/api/debug-clear"):
-            if payload.get("confirm") is not True:
-                self._send_json({"error": "Confirmation required"}, HTTPStatus.BAD_REQUEST)
-                return
-            try:
-                from grobro.grobro.diagnostic_io import clear_debug_files
-                options = get_addon_options()["options"]
-                deleted = clear_debug_files(options)
-                started_at = reset_process_log_view()
-            except (OSError, SupervisorConfigError, KeyError, TypeError, ValueError):
-                LOG.warning("Could not clear diagnostic files", exc_info=True)
-                self._send_json({"error": "Debug-Dateien konnten nicht vollständig gelöscht werden"}, HTTPStatus.BAD_GATEWAY)
-                return
-            self._send_json({"ok": True, "deleted": deleted, "started_at": started_at})
             return
 
         if path.endswith("/api/config"):

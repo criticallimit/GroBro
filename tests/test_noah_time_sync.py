@@ -28,9 +28,6 @@ def test_legacy_noah_sync_alias_uses_family_wide_supported_clock_sync():
         on_config_command=lambda dev, reg, val: calls.append((dev, reg, val)),
     )
 
-    from time import monotonic
-
-    client._device_last_seen = dict.fromkeys(client._config_cache, monotonic())
     synced = _sync_noah_clocks(client, datetime(2026, 9, 5, 12, 0, 0))
 
     assert synced == 3

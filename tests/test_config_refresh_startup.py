@@ -1,6 +1,5 @@
 """Startup/reconnect reads share Read All's sequence without racing MQTT."""
 
-import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -60,8 +59,6 @@ def test_startup_waits_for_source_subscription_and_reads_all_config(clients, dev
     source._client.publish.assert_not_called()
 
     ready(source)
-    assert device not in target._read_all_start_timers
-    target.set_config(device, model.DeviceConfig(serial_number=device))
     reads = []
     target.on_config_read = lambda dev, reg: reads.append((dev, reg))
     target._read_all_start_timers[device].fire()
@@ -101,7 +98,6 @@ def test_reconnect_replaces_interrupted_queue_and_ignores_old_timers(clients):
     target, source = clients
     device = "QMNTEST"
     target._config_cache[device] = model.DeviceConfig(serial_number=device)
-    target._device_last_seen[device] = time.monotonic()
     ready(source)
     target._read_all_start_timers[device].fire()
     old_timeout = target._config_read_timers[device]

@@ -4,7 +4,6 @@ from __future__ import annotations
 import logging
 import json
 import os
-import stat
 import threading
 import time
 from collections import deque
@@ -15,7 +14,6 @@ LOG = logging.getLogger(__name__)
 MAX_FILE_BYTES = 10 * 1024 * 1024
 BACKUPS = 3
 _FILE_LOCK = threading.RLock()
-_CLEANUP_EPOCH = 0
 _ACTIVE_WRITER = ContextVar("grobro_diagnostic_writer", default=None)
 
 
@@ -111,38 +109,6 @@ def _write_lines(path: str, text: str) -> None:
                 handle.close()
 
 
-def clear_debug_files(options: dict) -> int:
-    """Remove only known capture files and their rotation backups."""
-    global _CLEANUP_EPOCH
-    from grobro.grobro import register_debug
-
-    targets = (
-        (options.get("DUMP_DIR") or "/share/GroBro/dump", "messages.jsonl"),
-        (options.get("REGISTER_DEBUG_DIR") or "/share/GroBro/register_debug", "registers.jsonl"),
-        (options.get("REGISTER_DEBUG_DIR") or "/share/GroBro/register_debug", "noah_mqtt_traffic.jsonl"),
-    )
-    deleted = 0
-    # Match the lock order of register capture: register cache, then file I/O.
-    with register_debug._LOCK, _FILE_LOCK:
-        _CLEANUP_EPOCH += 1
-        register_debug._LAST_VALUES.clear()
-        register_debug._LAST_BLOCK_VALUES.clear()
-        for directory, basename in targets:
-            root = os.path.realpath(str(directory))
-            for index in range(BACKUPS + 1):
-                name = basename if not index else f"{basename}.{index}"
-                path = os.path.join(root, name)
-                try:
-                    mode = os.lstat(path).st_mode
-                    if not stat.S_ISREG(mode):
-                        continue
-                    os.unlink(path)
-                    deleted += 1
-                except FileNotFoundError:
-                    continue
-    return deleted
-
-
 def append_lines(path: str, text: str) -> None:
     writer = _ACTIVE_WRITER.get()
     if writer is not None:
@@ -174,7 +140,7 @@ class DiagnosticWriter:
                     LOG.warning("Diagnostic queue is full; capture discarded")
                     self._warned = True
                 return False
-            self._queue.append((path, text, size, _CLEANUP_EPOCH))
+            self._queue.append((path, text, size))
             self._bytes += size
             if self._thread is None:
                 try:
@@ -195,12 +161,10 @@ class DiagnosticWriter:
                 self._condition.wait_for(lambda: self._queue or self._closed)
                 if not self._queue:
                     return
-                path, text, size, epoch = self._queue.popleft()
+                path, text, size = self._queue.popleft()
                 self._active = True
             try:
-                with _FILE_LOCK:
-                    if epoch == _CLEANUP_EPOCH:
-                        _write_lines(path, text)
+                _write_lines(path, text)
                 self._write_failed = False
             except Exception:
                 if not self._write_failed:

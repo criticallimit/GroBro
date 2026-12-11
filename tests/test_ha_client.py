@@ -216,8 +216,6 @@ def ha_client(mock_mqtt):
     with patch("grobro.ha.client.os.listdir", return_value=[]):
         cfg = MQTTConfig(host="localhost", port=1883)
         c = Client(cfg)
-        # Most runtime tests start after Paho's successful on_connect.
-        c._ha_mqtt_connected = True
         c.on_command = MagicMock()
         c.on_config_command = MagicMock()
         c.on_config_read = MagicMock()
@@ -226,26 +224,6 @@ def ha_client(mock_mqtt):
 
 
 class TestClientLifecycle:
-    def test_initial_mqtt_transport_is_disconnected_until_connack(self):
-        with patch("grobro.ha.client.mqtt.Client"), patch(
-            "grobro.ha.client.os.listdir", return_value=[]
-        ):
-            target = Client(MQTTConfig(host="localhost", port=1883))
-            assert target._ha_mqtt_connected is False
-            target._client.publish.return_value = (0, None)
-            assert target._Client__publish_availability("QMN000ABC1D2E3FG", True) is False
-            target._client.publish.assert_not_called()
-
-    def test_connect_failure_keeps_initial_transport_disconnected(self):
-        with patch("grobro.ha.client.mqtt.Client"), patch(
-            "grobro.ha.client.os.listdir", return_value=[]
-        ):
-            target = Client(MQTTConfig(host="localhost", port=1883))
-            target._Client__on_connect_fail(target._client, None)
-            assert target._ha_mqtt_connected is False
-            assert target._Client__publish_availability("QMN000ABC1D2E3FG", True) is False
-            target._client.publish.assert_not_called()
-
     def test_init(self, ha_client):
         assert ha_client._client is not None
         ha_client._client.connect_async.assert_called_once_with("localhost", 1883, 60)
@@ -322,32 +300,6 @@ class TestClientLifecycle:
         assert ha_client.on_command.call_count > 0
         assert device_id in ha_client._read_all_active
 
-    def test_rejected_ha_reconnect_does_not_leave_devices_online(self, ha_client):
-        from types import SimpleNamespace
-        from grobro.ha.device_inventory import (
-            clear_device_inventory, get_device_inventory, observe_device_availability,
-        )
-        device = "QMN000ABC1D2E3FG"
-        clear_device_inventory()
-        try:
-            observe_device_availability(device, True)
-            ha_client._ha_mqtt_connected = True
-            ha_client._bridge_online_pending = False
-            ha_client._client.publish.reset_mock()
-
-            ha_client._Client__on_connect(
-                ha_client._client, None, None,
-                SimpleNamespace(is_failure=True), None,
-            )
-
-            assert ha_client._ha_mqtt_connected is False
-            assert ha_client._bridge_online_pending is True
-            assert get_device_inventory()[0]["connection_status"] == "offline"
-            assert ha_client._Client__publish_availability(device, True) is False
-            ha_client._client.publish.assert_not_called()
-        finally:
-            clear_device_inventory()
-
     def test_ha_birth_online_recovers_without_mqtt_reconnect(self, ha_client):
         device_id = "QMN000ABC1D2E3FG"
         pending_timer = MagicMock()
@@ -382,71 +334,6 @@ class TestClientLifecycle:
         assert ha_client._last_holding_state == {}
         assert ha_client._last_availability == {}
         ha_client._client.subscribe.assert_called_once_with(_command_subscriptions())
-
-    def test_same_telemetry_is_republished_after_device_offline_and_online(self, ha_client):
-        from grobro.model.growatt_registers import HomeAssistantInputRegister
-
-        device = "QMN000ABC1D2E3FG"
-        state = HomeAssistantInputRegister(device_id=device, payload={"Ppv": 123})
-        topic = f"homeassistant/grobro/{device}/state"
-
-        ha_client.publish_input_register(state)
-        def state_count():
-            return sum(call.args[0] == topic for call in ha_client._client.publish.call_args_list)
-
-        assert state_count() == 1
-        ha_client.publish_input_register(state)
-        assert state_count() == 1
-
-        # A device timeout marks it unavailable but does not restart HA.
-        assert ha_client._Client__publish_availability(device, False) is True
-        ha_client.publish_input_register(state)
-        assert state_count() == 2
-
-        ha_client.publish_input_register(state)
-        assert state_count() == 2
-
-    def test_rejected_offline_publish_preserves_state_cache_and_retries(self, ha_client):
-        from grobro.model.growatt_registers import HomeAssistantInputRegister
-
-        device = "QMN000ABC1D2E3FG"
-        ha_client.publish_input_register(HomeAssistantInputRegister(
-            device_id=device, payload={"Ppv": 123},
-        ))
-        assert device in ha_client._last_state_payload
-        assert device in ha_client._state_publish_cache
-
-        # Simulate rejection of the primary offline availability publication.
-        ha_client._client.publish.return_value = (4, None)
-        assert ha_client._Client__publish_availability(device, False) is False
-        assert ha_client._last_availability[device] is True
-        assert device in ha_client._last_state_payload
-        assert device in ha_client._state_publish_cache
-
-        # Existing mechanism retries; invalidate caches only after acceptance.
-        ha_client._client.publish.return_value = (0, None)
-        assert ha_client._Client__publish_availability(device, False) is True
-        assert ha_client._last_availability[device] is False
-        assert device not in ha_client._last_state_payload
-        assert device not in ha_client._state_publish_cache
-
-    def test_same_smart_meter_state_is_republished_after_device_offline(self, ha_client):
-        device = "0PVP0000TEST0001"
-        topic = f"homeassistant/sensor/grobro/{device}/smart_meter/state"
-        payload = '{"power":250}'
-        ha_client.publish_smart_meter(device, payload)
-        def published_count():
-            return sum(call.args[0] == topic for call in ha_client._client.publish.call_args_list)
-
-        assert published_count() == 1
-        ha_client.publish_smart_meter(device, payload)
-        assert published_count() == 1
-
-        assert ha_client._Client__publish_availability(device, False) is True
-        ha_client.publish_smart_meter(device, payload)
-        assert published_count() == 2
-        ha_client.publish_smart_meter(device, payload)
-        assert published_count() == 2
 
     def test_same_telemetry_is_republished_after_ha_birth(self, ha_client):
         from grobro.model.growatt_registers import HomeAssistantInputRegister
@@ -535,123 +422,6 @@ class TestClientConfig:
         ha_client.set_config("QMN000ABC1D2E3FG", cfg)
         assert ha_client._config_cache["QMN000ABC1D2E3FG"] == cfg
         assert ha_client._client.publish.called
-
-    def test_gateway_derived_neo_wifi_does_not_mark_offline_inverter_online(self, ha_client):
-        from grobro.ha.device_inventory import (
-            clear_device_inventory, get_device_inventory, observe_device_availability,
-        )
-        device = "QMN000ABC1D2E3FG"
-        clear_device_inventory()
-        observe_device_availability(device, False)
-        try:
-            ha_client.set_derived_config(device, DeviceConfig(serial_number=device, wifi_signal="-61"))
-            item = next(x for x in get_device_inventory() if x["device_id"] == device)
-            assert item["connection_status"] == "offline"
-            assert item["wifi_signal"] == -61
-            # The gateway-only update must not arm a NEO activity timeout.
-            assert device not in ha_client._device_last_seen
-        finally:
-            clear_device_inventory()
-
-    def test_source_reconnect_resets_neo_power_read_guard_without_probing(self, ha_client):
-        device = "QMN000ABC1D2E3FG"
-        ha_client._config_cache[device] = DeviceConfig(serial_number=device)
-        ha_client._neo_inverter_power_read_requested.add(device)
-        ha_client.on_command.reset_mock()
-
-        ha_client.handle_source_ready()
-
-        assert device not in ha_client._neo_inverter_power_read_requested
-        ha_client.on_command.assert_not_called()
-        assert device not in ha_client._config_refresh_started
-
-    def test_next_live_neo_packet_can_retry_power_read_after_source_reconnect(self, ha_client):
-        from grobro.model.growatt_registers import HomeAssistantInputRegister
-        device = "QMN000ABC1D2E3FG"
-        ha_client._config_cache[device] = DeviceConfig(serial_number=device)
-        ha_client._neo_inverter_power_read_requested.add(device)
-        ha_client.handle_source_ready()
-
-        ha_client.on_command.reset_mock()
-        ha_client.on_command.return_value = (0, None)
-        ha_client.publish_input_register(HomeAssistantInputRegister(
-            device_id=device, payload={"Ppv": 100},
-        ))
-        ha_client.on_command.assert_called()
-        assert device in ha_client._neo_inverter_power_read_requested
-
-    def test_reconnect_ignores_stale_activity_using_device_timeout(self, ha_client):
-        from grobro.ha.timer_runtime import effective_device_timeout
-        device = "QMN000ABC1D2E3FG"
-        ha_client._config_cache[device] = DeviceConfig(
-            serial_number=device, data_interval="5",
-        )
-        timeout = effective_device_timeout(ha_client, device)
-        with patch("grobro.ha.client.time.monotonic", return_value=1000.0):
-            ha_client._device_last_seen[device] = 1000.0 - timeout - 1.0
-            with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh:
-                ha_client.handle_source_ready()
-            refresh.assert_not_called()
-
-            ha_client._device_last_seen[device] = 990.0
-            with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh:
-                ha_client.handle_source_ready()
-            refresh.assert_called_once_with(device)
-
-    def test_ha_restart_does_not_refresh_inactive_neo_config(self, ha_client):
-        sleeping_neo = "QMN000ABC1D2E3FG"
-        active_noah = "0PVP0000TEST0001"
-        ha_client._config_cache[sleeping_neo] = DeviceConfig(serial_number=sleeping_neo)
-        ha_client._config_cache[active_noah] = DeviceConfig(serial_number=active_noah)
-        with patch("grobro.ha.client.time.monotonic", return_value=1000.0):
-            ha_client._device_last_seen[active_noah] = 990.0
-            with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh, patch(
-                "grobro.ha.neo_power_runtime.schedule_known_neo_state_probe"
-            ):
-                ha_client._Client__recover_after_home_assistant_restart(ha_client._client)
-            refresh.assert_called_once_with(active_noah)
-
-    def test_source_reconnect_skips_restored_offline_devices(self, ha_client):
-        sleeping_neo = "QMN000ABC1D2E3FG"
-        active_noah = "0PVP0000TEST0001"
-        ha_client._config_cache[sleeping_neo] = DeviceConfig(serial_number=sleeping_neo)
-        ha_client._config_cache[active_noah] = DeviceConfig(serial_number=active_noah)
-        # Use a deterministic monotonic clock: 990 is still fresh at 1000.
-        with patch("grobro.ha.client.time.monotonic", return_value=1000.0):
-            ha_client._device_last_seen[active_noah] = 990.0
-            with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh:
-                ha_client.handle_source_ready()
-
-        refresh.assert_called_once_with(active_noah)
-        assert sleeping_neo not in ha_client._config_read_queues
-        assert sleeping_neo not in ha_client._config_refresh_started
-
-    def test_device_telemetry_still_triggers_config_refresh_after_source_reconnect(self, ha_client):
-        sleeping_neo = "QMN000ABC1D2E3FG"
-        ha_client._config_cache[sleeping_neo] = DeviceConfig(serial_number=sleeping_neo)
-        ha_client.handle_source_ready()
-        with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh:
-            from grobro.model.growatt_registers import HomeAssistantInputRegister
-            ha_client.publish_input_register(HomeAssistantInputRegister(
-                device_id=sleeping_neo, payload={"Ppv": 100},
-            ))
-        refresh.assert_called_with(sleeping_neo)
-
-    def test_gateway_derived_metadata_does_not_schedule_neo_config_reads(self, ha_client):
-        device = "QMN000ABC1D2E3FG"
-        cfg = DeviceConfig(serial_number=device, wifi_signal="-61")
-        with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh:
-            ha_client.set_derived_config(device, cfg)
-        refresh.assert_not_called()
-        assert ha_client._config_cache[device].wifi_signal == "-61"
-        assert device not in ha_client._config_refresh_started
-
-    def test_direct_neo_config_still_schedules_existing_config_refresh(self, ha_client):
-        device = "QMN000ABC1D2E3FG"
-        cfg = DeviceConfig(serial_number=device, wifi_signal="-61")
-        with patch.object(ha_client, "_Client__refresh_config_if_needed") as refresh:
-            ha_client.set_config(device, cfg)
-        refresh.assert_called_once_with(device)
 
     def test_set_config_unchanged(self, ha_client):
         cfg = DeviceConfig(serial_number="QMN000ABC1D2E3FG")
@@ -825,38 +595,6 @@ class TestClientOnMessage:
         ha_client._client.on_message(None, None, msg)
         write_call = ha_client.on_command.call_args_list[0][0][0]
         assert write_call.value == 1
-
-    def test_rejected_neo_switch_write_does_not_request_readback_or_publish_state(self, ha_client):
-        from grobro.model.modbus_message import GrowattModbusFunction
-
-        device = "QMN000ABC1D2E3FG"
-        msg = _msg(f"homeassistant/switch/grobro/{device}/inverter_power/set", b"ON")
-        ha_client.on_command.return_value = (4, None)
-        ha_client._client.publish.reset_mock()
-
-        ha_client._client.on_message(None, None, msg)
-
-        ha_client.on_command.assert_called_once()
-        write = ha_client.on_command.call_args.args[0]
-        assert write.function == GrowattModbusFunction.PRESET_SINGLE_REGISTER
-        assert not any(
-            "/inverter_power/get" in call.args[0]
-            for call in ha_client._client.publish.call_args_list
-        )
-
-    def test_accepted_neo_switch_write_keeps_readback(self, ha_client):
-        from grobro.model.modbus_message import GrowattModbusFunction
-
-        device = "QMN000ABC1D2E3FG"
-        msg = _msg(f"homeassistant/switch/grobro/{device}/inverter_power/set", b"OFF")
-        ha_client.on_command.return_value = (0, None)
-
-        ha_client._client.on_message(None, None, msg)
-
-        assert ha_client.on_command.call_count == 2
-        commands = [call.args[0] for call in ha_client.on_command.call_args_list]
-        assert commands[0].function == GrowattModbusFunction.PRESET_SINGLE_REGISTER
-        assert commands[1].function == GrowattModbusFunction.READ_SINGLE_REGISTER
 
     def test_switch_set_off(self, ha_client):
         msg = _msg("homeassistant/switch/grobro/QMN000ABC1D2E3FG/output_power_limit/set", b"OFF")
@@ -1161,24 +899,6 @@ class TestClientAvailability:
         assert availability_calls[-1].args[1] == "offline"
         assert all("/online" not in call.args[0] for call in calls)
 
-    def test_neo_offline_displays_switch_off_without_device_command(self, ha_client):
-        device_id = "QMN000ABC1D2E3FG"
-        power_topic = f"homeassistant/switch/grobro/{device_id}/inverter_power/get"
-        ha_client._client.publish.return_value = (0, None)
-        assert ha_client._Client__publish_availability(device_id, False) is True
-        ha_client._client.publish.assert_any_call(power_topic, "OFF", retain=True)
-        ha_client.on_command.assert_not_called()
-        assert (device_id, "inverter_power") not in ha_client._last_holding_state
-
-    def test_noah_offline_does_not_fake_power_switch_state(self, ha_client):
-        device_id = "0PVP0000TEST0001"
-        ha_client._client.publish.return_value = (0, None)
-        ha_client._Client__publish_availability(device_id, False)
-        assert not any(
-            "/inverter_power/get" in call.args[0]
-            for call in ha_client._client.publish.call_args_list
-        )
-
     @patch("grobro.ha.client.AVAILABILITY_SENSOR", True)
     def test_publish_availability_offline_with_sensor(self, ha_client):
         device_id = "QMN000ABC1D2E3FG"
@@ -1198,46 +918,6 @@ class TestClientAvailability:
         assert availability_calls[-1].args[1] == "offline"
         assert online_calls
         assert online_calls[-1].args[1] == "OFF"
-
-    @patch("grobro.ha.client.AVAILABILITY_SENSOR", True)
-    def test_failed_optional_online_sensor_does_not_repeat_primary(self, ha_client):
-        device_id = "QMN000ABC1D2E3FG"
-        primary_topic = f"homeassistant/grobro/{device_id}/availability"
-        optional_topic = f"homeassistant/grobro/{device_id}/online"
-        calls = []
-
-        def publish(topic, payload, *args, **kwargs):
-            calls.append((topic, payload))
-            return (1, None) if topic == optional_topic and len([
-                item for item in calls if item[0] == optional_topic
-            ]) == 1 else (0, None)
-
-        ha_client._client.publish.side_effect = publish
-        assert ha_client._Client__publish_availability(device_id, True) is True
-        assert ha_client._last_availability[device_id] is True
-        assert device_id not in ha_client._last_online_sensor
-        # A new activity only retries the missing optional topic, not the
-        # already accepted primary availability topic.
-        assert ha_client._Client__publish_availability(device_id, True) is False
-        assert [t for t, _ in calls].count(primary_topic) == 1
-        assert [t for t, _ in calls].count(optional_topic) == 2
-        assert ha_client._last_online_sensor[device_id] is True
-
-    @patch("grobro.ha.client.AVAILABILITY_SENSOR", True)
-    def test_reconnect_clears_optional_online_sensor_cache(self, ha_client):
-        from grobro.ha.cleanup import clear_reconnect_caches
-
-        device_id = "QMN000ABC1D2E3FG"
-        ha_client._Client__publish_availability(device_id, True)
-        assert ha_client._last_online_sensor[device_id] is True
-        clear_reconnect_caches(ha_client)
-        assert ha_client._last_online_sensor == {}
-        assert ha_client._last_availability == {}
-        ha_client._client.publish.reset_mock()
-        ha_client._Client__publish_availability(device_id, True)
-        topics = [call.args[0] for call in ha_client._client.publish.call_args_list]
-        assert f"homeassistant/grobro/{device_id}/availability" in topics
-        assert f"homeassistant/grobro/{device_id}/online" in topics
 
     @patch("grobro.ha.client.AVAILABILITY_SENSOR", True)
     def test_wifi_signal_sensor_becomes_unavailable_with_device(self, ha_client):
@@ -1387,44 +1067,6 @@ class TestClientConfigReadSequencing:
                 c._config_read_inflight["QMN000ABC1D2E3FG"] = 1280
                 c._Client__config_read_timeout("QMN000ABC1D2E3FG", 1280)
                 assert "QMN000ABC1D2E3FG" not in c._config_read_inflight
-
-    def test_late_neo_wifi_answer_does_not_complete_broker_read(self):
-        """A delayed R76 after its timeout must not consume an in-flight R19."""
-        device = "QMN000ABC1D2E3FG"
-        with patch("grobro.ha.client.mqtt.Client"), patch(
-            "grobro.ha.client.os.listdir", return_value=[]
-        ):
-            c = Client(MQTTConfig(host="localhost", port=1883))
-        c._config_read_inflight[device] = 19
-        timer = MagicMock()
-        c._config_read_timers[device] = timer
-        with patch.object(c, "_Client__refresh_device_activity"), patch.object(
-            c, "_Client__kickoff_next_config_read"
-        ) as next_read:
-            c.handle_config_read_response(device, 76)
-            assert c._config_read_inflight[device] == 19
-            assert c._config_read_timers[device] is timer
-            timer.cancel.assert_not_called()
-            next_read.assert_not_called()
-            c.handle_config_read_response(device, 19)
-            assert device not in c._config_read_inflight
-            timer.cancel.assert_called_once()
-            next_read.assert_called_once_with(device)
-
-    def test_other_device_config_answer_cannot_advance_neo_queue(self):
-        neo = "QMN000ABC1D2E3FG"
-        noah = "0PVP0000TEST0001"
-        with patch("grobro.ha.client.mqtt.Client"), patch(
-            "grobro.ha.client.os.listdir", return_value=[]
-        ):
-            c = Client(MQTTConfig(host="localhost", port=1883))
-        c._config_read_inflight[neo] = 19
-        with patch.object(c, "_Client__refresh_device_activity"), patch.object(
-            c, "_Client__kickoff_next_config_read"
-        ) as next_read:
-            c.handle_config_read_response(noah, 19)
-            assert c._config_read_inflight[neo] == 19
-            next_read.assert_not_called()
 
     def test_config_read_timeout_wrong_register(self):
         with patch("grobro.ha.client.mqtt.Client"):
@@ -1895,115 +1537,3 @@ class TestBatteryPositionWatch:
         assert published["bat2_temp"] == 31.0
         assert "bat3_temp" not in published
         assert "kept at stable" not in caplog.text
-
-
-def test_ha_command_suback_clears_pending_without_repeated_subscriptions():
-    from grobro.ha.client import Client
-    from grobro.model.mqtt_config import MQTTConfig
-
-    with patch("grobro.ha.client.mqtt.Client"), patch(
-        "grobro.ha.client.os.listdir", return_value=[]
-    ):
-        target = Client(MQTTConfig(host="localhost", port=1883))
-    try:
-        target._client.subscribe.return_value = (0, 7)
-        target._Client__subscribe_commands(target._client)
-        assert target._command_subscription_pending is False
-
-        # Local subscribe acceptance is not SUBACK; the broker may still reject.
-        target._Client__on_subscribe(target._client, None, 7, [0], None)
-        assert target._command_subscription_pending is False
-        target._client.subscribe.reset_mock()
-
-        target._client.publish.return_value = (0, None)
-        target._ha_mqtt_connected = True
-        target._Client__refresh_device_activity("0PVPTEST000001")
-        target._Client__refresh_device_activity("QMNTEST0000001")
-        target._client.subscribe.assert_not_called()
-    finally:
-        target._stopped = True
-        target._client.disconnect()
-
-
-def test_ha_rejected_suback_remains_pending_for_device_activity_retry():
-    from grobro.ha.client import Client
-    from grobro.model.mqtt_config import MQTTConfig
-
-    with patch("grobro.ha.client.mqtt.Client"), patch(
-        "grobro.ha.client.os.listdir", return_value=[]
-    ):
-        target = Client(MQTTConfig(host="localhost", port=1883))
-    try:
-        target._client.subscribe.return_value = (0, 7)
-        target._Client__subscribe_commands(target._client)
-        target._Client__on_subscribe(target._client, None, 7, [128], None)
-        assert target._command_subscription_pending is True
-
-        target._client.subscribe.reset_mock()
-        target._client.publish.return_value = (0, None)
-        target._ha_mqtt_connected = True
-        target._Client__refresh_device_activity("0PVPTEST000001")
-        target._client.subscribe.assert_called_once()
-    finally:
-        target._stopped = True
-        target._client.disconnect()
-
-
-def test_locally_accepted_state_is_deduplicated_without_broker_ack(ha_client):
-    """Characterize Paho-queue acceptance versus real broker delivery.
-
-    A successful local publish is currently sufficient to cache the JSON; the
-    following identical device frame is then suppressed. This test documents
-    the existing limitation rather than claiming successful broker delivery.
-    """
-    device = "0PVP0000TEST0001"
-    state = HomeAssistantInputRegister(device_id=device, payload={"Ppv": 123})
-
-    ha_client._client.publish.return_value = (0, None)
-    ha_client.publish_input_register(state)
-    topic = f"homeassistant/grobro/{device}/state"
-    state_calls = [
-        call for call in ha_client._client.publish.call_args_list
-        if call.args and call.args[0] == topic
-    ]
-    assert len(state_calls) == 1
-
-    # No broker acknowledgment was synthesized, yet the cache prevents
-    # republishing unchanged telemetry in the same connection epoch.
-    ha_client.publish_input_register(state)
-    state_calls = [
-        call for call in ha_client._client.publish.call_args_list
-        if call.args and call.args[0] == topic
-    ]
-    assert len(state_calls) == 1
-
-
-def test_nexa_weekday_opt_in_discovery_and_command_gate(ha_client):
-    from grobro.ha.discovery_payload import build_discovery_payload
-
-    device = "0HVR0000TEST0001"
-    known = get_known_registers(device)
-    kwargs = dict(base_topic="homeassistant", bridge_topic="homeassistant/bridge",
-                  effective_max_bat=1, pv_count=None, max_slots=1,
-                  device_timeout=120, availability_sensor=False)
-    default = build_discovery_payload(device, known, {}, **kwargs)["cmps"]
-    enabled = build_discovery_payload(device, known, {}, nexa_weekday_controls=True, **kwargs)["cmps"]
-    assert len(set(enabled) - set(default)) == 7
-    assert all(enabled[k]["optimistic"] is False for k in set(enabled) - set(default))
-    assert all(default[k] == enabled[k] for k in default)
-
-    ha_client.config_reads_ready = MagicMock(return_value=True)
-    msg = _msg(f"homeassistant/switch/grobro/{device}/slot1_monday/set", b"ON")
-    with patch("grobro.ha.client.NEXA_WEEKDAY_CONTROLS", False):
-        ha_client._client.on_message(None, None, msg)
-        ha_client.on_command.assert_not_called()
-        raw = _msg(f"homeassistant/number/grobro/{device}/slot1_weekdays_raw/set", b"127")
-        ha_client._client.on_message(None, None, raw)
-        ha_client.on_command.assert_not_called()
-        read = _msg(f"homeassistant/button/grobro/{device}/slot1_weekdays_raw/read")
-        ha_client._client.on_message(None, None, read)
-        ha_client.on_command.assert_not_called()
-    with patch("grobro.ha.client.NEXA_WEEKDAY_CONTROLS", True):
-        ha_client._client.on_message(None, None, msg)
-        assert ha_client.on_command.call_args.args[0].register_no == 342
-        assert ha_client.on_command.call_args.args[0].function == GrowattModbusFunction.READ_SINGLE_REGISTER

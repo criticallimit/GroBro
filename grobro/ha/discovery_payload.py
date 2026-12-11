@@ -22,7 +22,6 @@ def _uses_redundant_default_icon(device_class, icon):
 def build_discovery_payload(
     device_id, known_registers, device_info, *, base_topic, bridge_topic,
     effective_max_bat, pv_count, max_slots, device_timeout, availability_sensor,
-    nexa_weekday_controls=False,
 ):
     # prepare discovery payload
     payload: dict = {
@@ -73,40 +72,12 @@ def build_discovery_payload(
             ),
             **ha_data,
         }
-        if platform in {"select", "switch", "number"}:
-            # Keep the user's chosen setting visible while the device
-            # processes it. Subsequent real state_topic updates still apply.
-            component["optimistic"] = True
-        if platform == "switch" and entry["name"] == "inverter_power" and model.is_family(device_id, "neo"):
-            # Inverter off is a valid visible switch state even if NEO has
-            # stopped reporting. Other entities still follow device availability.
-            # The bridge itself must remain connected for control to be available.
-            component["availability"] = [{"topic": bridge_topic}]
-            component["availability_mode"] = "all"
-            # Optimistic MQTT switches have assumed_state=True, which Home
-            # Assistant renders as separate ON/OFF action icons. The NEO
-            # inverter control has a retained state topic, so use a normal
-            # two-state toggle instead.
-            component["optimistic"] = False
         if platform != "sensor":
             component["command_topic"] = (
                 f"{base_topic}/{entry['topic_root']}/grobro/"
                 f"{device_id}/{entry['cmd_id']}/set"
             )
         payload["cmps"][unique_id] = component
-    if nexa_weekday_controls and model.is_family(device_id, "nexa"):
-        from grobro.ha.nexa_weekdays import WEEKDAYS
-        for slot in range(1, min(max_slots, 9) + 1):
-            for day in WEEKDAYS:
-                key = f"slot{slot}_{day}"
-                uid = f"grobro_{device_id}_cmd_{key}"
-                topic = f"{base_topic}/switch/grobro/{device_id}/{key}"
-                payload["cmps"][uid] = {
-                    "platform": "switch", "name": f"Slot {slot} {day.title()}",
-                    "unique_id": uid, "command_topic": topic + "/set",
-                    "state_topic": topic + "/get", "optimistic": False,
-                    "icon": "mdi:calendar-week",
-                }
     # Config command: Restart Datalogger (Register 32 / Value 1)
     restart_uid = f"grobro_{device_id}_restart_datalogger"
     payload["cmps"][restart_uid] = {
@@ -173,37 +144,7 @@ def build_discovery_payload(
             state.homeassistant.icon,
         ):
             component["icon"] = state.homeassistant.icon
-        if (
-            model.is_family(device_id, "noah") or model.is_family(device_id, "nexa")
-        ) and (
-            state_name.startswith("bat") or "battery" in state_name.lower()
-        ):
-            # Keep the sensor's state unchanged; attributes explicitly say
-            # whether this particular measurement was restored from cache.
-            component["json_attributes_topic"] = f"{base_topic}/grobro/{device_id}/state"
-            component["json_attributes_template"] = (
-                "{{ {'cached': '" + state_name + "' in value_json.get('battery_cached_values', {}), "
-                "'last_live_at': value_json.get('battery_cached_values', {}).get('"
-                + state_name + "', {}).get('observed_at')} | tojson }}"
-            )
         payload["cmps"][unique_id] = component
-
-    # Virtual sensor: estimated stored energy from current pack count and SoC.
-    # This is a measurement, not the nameplate capacity or a cumulative counter.
-    if model.is_family(device_id, "noah") or model.is_family(device_id, "nexa"):
-        capacity_uid = f"grobro_{device_id}_battery_stored_energy_kwh"
-        payload["cmps"][capacity_uid] = {
-            "platform": "sensor",
-            "unique_id": capacity_uid,
-            "name": "Current Battery Energy",
-            "state_topic": f"{base_topic}/grobro/{device_id}/state",
-            "value_template": "{{ value_json.get('battery_stored_energy_kwh', 'unknown') }}",
-            "device_class": "energy",
-            "state_class": "measurement",
-            "unit_of_measurement": "kWh",
-            "suggested_display_precision": 2,
-            "icon": "mdi:battery-high",
-        }
 
     # Combined battery serial entities remain a NOAH-only UI feature.
     # NEXA serial fragments are decoded internally for stable slot mapping.
